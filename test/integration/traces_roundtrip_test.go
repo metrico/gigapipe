@@ -406,6 +406,10 @@ func normalizeSearch(t *testing.T, raw []byte, run string, start time.Time, trac
 			SpanSet           spanSet   `json:"spanSet"`
 			SpanSets          []spanSet `json:"spanSets"`
 		} `json:"traces"`
+		Metrics struct {
+			TotalJobs     int `json:"totalJobs"`
+			CompletedJobs int `json:"completedJobs"`
+		} `json:"metrics"`
 	}
 	// Strict: a field this type doesn't declare fails the pin.
 	strictUnmarshal(t, raw, &resp)
