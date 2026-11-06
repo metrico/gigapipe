@@ -1,11 +1,37 @@
 package clickhouse_transpiler
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/metrico/qryn/v5/reader/logql/logql_transpiler/shared"
 	traceql_ir "github.com/metrico/qryn/v5/reader/traceql/traceql_ir"
+	sql "github.com/metrico/qryn/v5/reader/utils/sql_select"
 )
+
+// Every search shape returns the rank the reader merges portions by.
+func TestFinalSelectHasTheRank(t *testing.T) {
+	shapes := []string{
+		`{}`, `{} | select(.x)`, `{.a = 1}`, `{.a}`, `{.a} >> {.b}`, `{.a} && {.b}`, `{.a} !>> {.b}`,
+		`{.a} | count() > 2`, `{.a} | by(.x)`, `{.a} || {.b}`, `{.a} | select(.x)`,
+	}
+	for _, query := range shapes {
+		t.Run(query, func(t *testing.T) {
+			req, err := planSearch(t, query).Process(testPlannerContext(3))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cols := req.GetSelect()
+			last, err := cols[len(cols)-1].String(sql.DefaultCtx())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasSuffix(last, "as trace_newest") {
+				t.Errorf("last column %q, want trace_newest", last)
+			}
+		})
+	}
+}
 
 // A query the attrless plan reads estimates like that plan, select() stages aside.
 func TestEstimateFollowsAttrlessPlan(t *testing.T) {

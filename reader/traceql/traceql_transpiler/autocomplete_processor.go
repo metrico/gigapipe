@@ -37,7 +37,6 @@ func (c *complexAutocompleteRequestProcessor) Process(ctx *shared.PlannerContext
 	for i := range portions {
 		portionCtx := *ctx
 		portionCtx.RandomFilter = shared.RandomFilter{Max: int(portions), I: int(i)}
-		portionCtx.CachedTraceIds = nil
 		if err := res.read(&portionCtx, c.main); err != nil {
 			return nil, err
 		}
