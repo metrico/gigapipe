@@ -137,3 +137,18 @@ parity-prom-check:
 .PHONY: parity-prom-baseline
 parity-prom-baseline:
 	compatibility/prometheus/run.sh baseline
+
+# LogQL answers compared with a real Loki; see compatibility/loki/README.md.
+.PHONY: parity-logql
+parity-logql:
+	compatibility/loki/run.sh report
+
+# Fails if any query changed state since compatibility/loki/baseline.json.
+.PHONY: parity-logql-check
+parity-logql-check:
+	compatibility/loki/run.sh check
+
+# Rewrites compatibility/loki/baseline.json from a fresh run.
+.PHONY: parity-logql-baseline
+parity-logql-baseline:
+	compatibility/loki/run.sh baseline

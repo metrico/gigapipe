@@ -1,0 +1,5 @@
+# The Loki version the LogQL parity harness compares gigapipe with. Its stack
+# extends this service, so it is written only here; Dependabot updates it.
+services:
+  loki:
+    image: grafana/loki:3.7.10

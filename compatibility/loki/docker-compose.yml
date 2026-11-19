@@ -1,0 +1,16 @@
+# Stack for the LogQL parity harness, started by run.sh: the integration
+# tests' stack (ClickHouse plus gigapipe built from this tree) and the
+# reference Loki, configured by loki.yaml.
+include:
+  - ../../test/integration/docker-compose.yml
+
+services:
+  loki:
+    extends:
+      file: ../../scripts/test/docker-compose.loki.yml
+      service: loki
+    command: ["-config.file=/etc/loki/parity.yaml"]
+    volumes:
+      - ./loki.yaml:/etc/loki/parity.yaml:ro
+    ports:
+      - "127.0.0.1:3101:3100"
