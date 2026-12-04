@@ -1,6 +1,6 @@
-# Asks first-time contributors who have not starred the repo to consider it.
-# Posts at most once per person: only on their first issue, pull request or
-# discussion. Maintainers, collaborators and bots are skipped. It never
+# Asks contributors who have not starred the repo to consider it, on every
+# issue, pull request or discussion they open until they star it.
+# Maintainers, collaborators and bots are skipped. It never
 # checks out or runs contributor code, so pull_request_target is safe here.
 name: Star reminder
 
@@ -28,7 +28,6 @@ jobs:
       AUTHOR: ${{ github.event.issue.user.login || github.event.pull_request.user.login || github.event.discussion.user.login }}
       AUTHOR_TYPE: ${{ github.event.issue.user.type || github.event.pull_request.user.type || github.event.discussion.user.type }}
       ASSOCIATION: ${{ github.event.issue.author_association || github.event.pull_request.author_association || github.event.discussion.author_association }}
-      CREATED_AT: ${{ github.event.issue.created_at || github.event.pull_request.created_at || github.event.discussion.created_at }}
       NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
       DISCUSSION_ID: ${{ github.event.discussion.node_id }}
     steps:
@@ -41,18 +40,6 @@ jobs:
           esac
           if [ "$AUTHOR_TYPE" = "Bot" ]; then echo "Skip: bot"; exit 0; fi
 
-          # First contribution only: anything this person opened earlier
-          # (issue, pull request or discussion) means we already asked once.
-          earlier_issues=$(gh api -X GET search/issues \
-            -f q="repo:$REPO author:$AUTHOR created:<$CREATED_AT" --jq .total_count)
-          earlier_discussions=$(gh api graphql \
-            -f q="repo:$REPO author:$AUTHOR created:<$CREATED_AT" \
-            -f query='query($q: String!) { search(query: $q, type: DISCUSSION, first: 1) { discussionCount } }' \
-            --jq .data.search.discussionCount)
-          if [ "$earlier_issues" -gt 0 ] || [ "$earlier_discussions" -gt 0 ]; then
-            echo "Skip: $AUTHOR has contributed before"; exit 0
-          fi
-
           if gh api --paginate "repos/$REPO/stargazers?per_page=100" --jq '.[].login' \
               | grep -Fxiq -- "$AUTHOR"; then
             echo "Skip: $AUTHOR already starred"; exit 0
@@ -62,7 +49,7 @@ jobs:
 
           If Gigapipe is useful to you, please consider giving the repo a ⭐. It helps other people find the project and helps us keep improving it.
 
-          <sub>Automated message, posted once to first-time contributors.</sub>"
+          <sub>Automated message.</sub>"
 
           if [ "$EVENT" = "discussion" ]; then
             gh api graphql -f id="$DISCUSSION_ID" -f body="$body" \
