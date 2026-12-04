@@ -1,4 +1,4 @@
-# Docker stack for the reflected-XSS / Content-Type regression tests.
+# Docker stack for the Go integration tests.
 # Builds gigapipe from the current working tree so the tests run against local
 # changes. Driven by run.sh.
 services:

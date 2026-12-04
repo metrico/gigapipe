@@ -1,9 +1,10 @@
-name: Integration (reflected-XSS / Content-Type)
+name: Integration
 
-# Regression gate for the go/reflected-xss hardening: builds gigapipe from the
-# PR source, runs it against a real ClickHouse, and asserts the traces (Tempo
-# protobuf) and profiles (Connect) endpoints keep their correct negotiated
-# Content-Type while every response carries X-Content-Type-Options: nosniff.
+# Builds gigapipe from the PR source, runs it against a real ClickHouse and
+# runs the Go integration tests in test/integration: write-read round trips
+# for every signal, schema migrations, ruler boot order, and API regressions
+# such as the Content-Type checks. The cluster migrations run in
+# integration-cluster.yml.
 on:
   pull_request:
     branches: [ "master" ]

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Boots ClickHouse + gigapipe (built from the current tree) and runs the
-# reflected-XSS / Content-Type regression tests against the live stack.
+# Go integration tests against the live stack.
 set -euo pipefail
 
 cd "$(dirname "$0")"
