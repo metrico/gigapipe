@@ -1,0 +1,9 @@
+# Overrides for the e2e stack (scripts/test/e2e/docker-compose.yml) when it
+# runs the TraceQL benchmark: the reader image under test, no ruler, and a
+# slower flush so ingest batches stay large.
+services:
+  e2e-aio:
+    image: ${BENCH_IMAGE}
+    environment:
+      GIGAPIPE_RULER_ENABLED: "false"
+      BULK_MAX_AGE_MS: "1000"
