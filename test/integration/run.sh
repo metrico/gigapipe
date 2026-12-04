@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Boots ClickHouse + gigapipe (built from the current tree) and runs the
-# reflected-XSS / Content-Type regression tests against the live stack.
+# Go integration tests against the live stack.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -22,6 +22,9 @@ trap cleanup EXIT
 
 echo "--- building + starting stack ---"
 $COMPOSE up -d --build
+
+echo "--- building the gigapipe binary the tests start themselves ---"
+(cd ../.. && make build)
 
 echo "--- running integration tests against $GIGAPIPE_URL ---"
 # Subshell: cleanup must still run from this directory, where docker-compose.yml is.

@@ -22,7 +22,8 @@ DURATION ?= 60s
 LINT_NEW_FROM_REV ?= origin/master
 
 .PHONY: docker e2e-deps e2e-build e2e-test e2e-cleanup e2e-full e2e-ci \
-	fmt-check build test-unit integration-start test-integration lint fuzz
+	fmt-check build test-unit integration-start test-integration test-integration-cluster \
+	lint fuzz
 
 docker:
 	docker build -t gigapipe .
@@ -60,6 +61,24 @@ integration-start:
 # (default http://localhost:3100).
 test-integration:
 	go test -tags integration -count=1 -v ./test/integration/...
+
+# The two-node ClickHouse cluster of the e2e stack, with the host ports the
+# cluster migration test needs (test/integration/cluster/docker-compose.yml).
+CLUSTER_COMPOSE = docker compose -p gigapipe-migrations-cluster \
+	-f scripts/test/e2e/docker-compose.yml -f test/integration/cluster/docker-compose.yml
+
+# Run the cluster variant of the schema migration lane: start the cluster, run
+# the test against it and stop the cluster afterwards, also when it fails to
+# start. It publishes ClickHouse on 127.0.0.1 ports 9000, 8123 and 8124, so
+# stop the stack of test/integration/run.sh first.
+test-integration-cluster: build
+	$(CLUSTER_COMPOSE) up -d --wait e2e-clickhouse e2e-clickhouse2; status=$$?; \
+	if [ $$status -eq 0 ]; then \
+		go test -tags integration,integration_cluster -count=1 -v -run TestSchemaMigrationsCluster ./test/integration/...; \
+		status=$$?; \
+	fi; \
+	$(CLUSTER_COMPOSE) down -v --remove-orphans; \
+	exit $$status
 
 # Run golangci-lint with the repo's committed config, gating only issues
 # introduced since LINT_NEW_FROM_REV so this doesn't fail on pre-existing
