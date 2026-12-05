@@ -1,0 +1,59 @@
+# Asks contributors who have not starred the repo to consider it, on every
+# issue, pull request or discussion they open until they star it.
+# Maintainers, collaborators and bots are skipped. It never
+# checks out or runs contributor code, so pull_request_target is safe here.
+name: Star reminder
+
+on:
+  issues:
+    types: [opened]
+  pull_request_target:
+    types: [opened]
+  discussion:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  discussions: write
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      EVENT: ${{ github.event_name }}
+      AUTHOR: ${{ github.event.issue.user.login || github.event.pull_request.user.login || github.event.discussion.user.login }}
+      AUTHOR_TYPE: ${{ github.event.issue.user.type || github.event.pull_request.user.type || github.event.discussion.user.type }}
+      ASSOCIATION: ${{ github.event.issue.author_association || github.event.pull_request.author_association || github.event.discussion.author_association }}
+      NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+      DISCUSSION_ID: ${{ github.event.discussion.node_id }}
+    steps:
+      - name: Ask for a star
+        run: |
+          set -euo pipefail
+
+          case "$ASSOCIATION" in
+            OWNER|MEMBER|COLLABORATOR) echo "Skip: $AUTHOR is $ASSOCIATION"; exit 0 ;;
+          esac
+          if [ "$AUTHOR_TYPE" = "Bot" ]; then echo "Skip: bot"; exit 0; fi
+
+          if gh api --paginate "repos/$REPO/stargazers?per_page=100" --jq '.[].login' \
+              | grep -Fxiq -- "$AUTHOR"; then
+            echo "Skip: $AUTHOR already starred"; exit 0
+          fi
+
+          body="Thanks for opening this, @$AUTHOR! 👋
+
+          If Gigapipe is useful to you, please consider giving the repo a ⭐. It helps other people find the project and helps us keep improving it.
+
+          <sub>Automated message.</sub>"
+
+          if [ "$EVENT" = "discussion" ]; then
+            gh api graphql -f id="$DISCUSSION_ID" -f body="$body" \
+              -f query='mutation($id: ID!, $body: String!) { addDiscussionComment(input: {discussionId: $id, body: $body}) { comment { url } } }'
+          else
+            gh api "repos/$REPO/issues/$NUMBER/comments" -f body="$body" --jq .html_url
+          fi

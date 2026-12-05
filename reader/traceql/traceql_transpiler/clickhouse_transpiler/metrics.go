@@ -1,6 +1,7 @@
 package clickhouse_transpiler
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"time"
@@ -21,27 +22,64 @@ type MetricsBuild func(spans *sql.With) (sql.ISelect, error)
 // spans of the selection filter over the query range, or nil for `{}`.
 type CompareBuild func(baseline, selection *sql.With) (sql.ISelect, error)
 
-// PlanMetrics plans a metrics query over the result spans of the query's
-// spanset expression in the query range: the spans a search for it returns,
-// uncapped.
-func PlanMetrics(query *traceql_ir.Query, build MetricsBuild) (shared.SQLRequestPlanner, error) {
+// MetricsPlan is a metrics query: Metrics is its statement.
+type MetricsPlan struct {
+	Metrics shared.SQLRequestPlanner
+	// spans are a PlanMetrics plan's spans, nil for compare().
+	spans *metricsSpansPlanner
+	// sample is the query's hash sample over the spans.
+	sample sql.SQLCondition
+	// mainSample is the query's hash sample over rows aliased main.
+	mainSample sql.SQLCondition
+	gate       func(shared.SQLRequestPlanner) shared.SQLRequestPlanner
+}
+
+// PlanMetrics plans a metrics query over the spans a search for it returns in
+// the query range, uncapped. One that needs the whole trace reads them through
+// an ids statement; any other reads the traces table once.
+func PlanMetrics(query *traceql_ir.Query, build MetricsBuild) (*MetricsPlan, error) {
 	p := &planner{query: query}
-	spans, err := p.metricsSpans()
+	result, err := p.planQuery()
 	if err != nil {
 		return nil, err
 	}
-	return p.structuralGate(&metricsPlanner{Spans: spans, Sample: sampleFilter(query), Build: build}), nil
+	spans := &metricsSpansPlanner{Prefix: p.getPrefix()}
+	if query.NeedsWholeTrace() {
+		spans.Result = result
+	} else {
+		spans.OnePass = onePassOf(&query.Pipeline, result)
+	}
+	plan := &MetricsPlan{spans: spans, sample: sampleFilter(query), mainSample: sampleOf(query, "main."),
+		gate: p.structuralGate}
+	plan.Metrics, err = plan.Over(build)
+	return plan, err
+}
+
+// Over is a metrics statement built by build over m's spans, like m.Metrics;
+// m is a PlanMetrics plan.
+func (m *MetricsPlan) Over(build MetricsBuild) (shared.SQLRequestPlanner, error) {
+	if m.spans == nil {
+		return nil, errors.New("compare() has no metrics statement over its spans")
+	}
+	return m.gate(&metricsPlanner{Spans: m.spans, Sample: m.sample, Build: build}), nil
 }
 
 // PlanCompare plans compare(): the query's result spans over
 // [baselineFrom, baselineTo] are the baseline, and the spans of the selection
-// filter over the query range are the selection.
+// filter over the query range are the selection. A baseline that needs the
+// whole trace reads its spans through an ids statement.
 func PlanCompare(query *traceql_ir.Query, selection traceql_ir.FieldExpr,
-	baselineFrom, baselineTo time.Time, build CompareBuild) (shared.SQLRequestPlanner, error) {
+	baselineFrom, baselineTo time.Time, build CompareBuild) (*MetricsPlan, error) {
 	p := &planner{query: query}
-	baseline, err := p.metricsSpans()
+	result, err := p.planQuery()
 	if err != nil {
 		return nil, err
+	}
+	baseline := &metricsSpansPlanner{Prefix: p.getPrefix()}
+	if query.NeedsWholeTrace() {
+		baseline.Result = result
+	} else {
+		baseline.OnePass = onePassOf(&query.Pipeline, result)
 	}
 	res := &comparePlanner{Baseline: baseline, BaselineFrom: baselineFrom, BaselineTo: baselineTo,
 		Sample: sampleFilter(query), Build: build}
@@ -54,14 +92,20 @@ func PlanCompare(query *traceql_ir.Query, selection traceql_ir.FieldExpr,
 			Stages: []pipelineStage{&spansetStage{Expr: expr}},
 			Prefix: p.getPrefix(),
 		}
-		res.Selection = &metricsSpansPlanner{Result: filter, Prefix: p.getPrefix()}
+		selector := &traceql_ir.Pipeline{Elements: []traceql_ir.Element{&traceql_ir.Selector{Filter: selection}}}
+		res.Selection = &metricsSpansPlanner{OnePass: onePassOf(selector, filter), Prefix: p.getPrefix()}
 	}
-	return p.structuralGate(res), nil
+	return &MetricsPlan{Metrics: p.structuralGate(res)}, nil
 }
 
 // sampleFilter is the hash sample of the query's sample hint, or nil without
 // one: by trace when the query relates spans across a trace, else by span.
 func sampleFilter(query *traceql_ir.Query) sql.SQLCondition {
+	return sampleOf(query, "")
+}
+
+// sampleOf is sampleFilter over columns with prefix.
+func sampleOf(query *traceql_ir.Query, prefix string) sql.SQLCondition {
 	f, ok := query.SampleFraction()
 	if !ok {
 		return nil
@@ -70,7 +114,7 @@ func sampleFilter(query *traceql_ir.Query) sql.SQLCondition {
 	if query.NeedsWholeTrace() {
 		col = "trace_id"
 	}
-	return rawCond(fmt.Sprintf("cityHash64(%s) < %d", col, sampleThreshold(f)))
+	return rawCond(fmt.Sprintf("cityHash64(%s%s) < %d", prefix, col, sampleThreshold(f)))
 }
 
 // sampleThreshold is f·2^64, the hash bound below which a fraction f of
@@ -90,30 +134,34 @@ func sampled(ctx *shared.PlannerContext, sample sql.SQLCondition) *shared.Planne
 	return &res
 }
 
-// metricsSpans plans the metrics spans of the query's pipeline.
-func (p *planner) metricsSpans() (*metricsSpansPlanner, error) {
-	result, err := p.planQuery()
-	if err != nil {
-		return nil, err
-	}
-	return &metricsSpansPlanner{Result: result, Prefix: p.getPrefix()}, nil
-}
-
-// metricsSpansPlanner reads the traces table for the result spans of Result,
-// an evaluated pipeline: one row per span, as MetricsBuild reads.
+// metricsSpansPlanner reads one traces row per span of OnePass, or else of
+// Result, an evaluated pipeline, as MetricsBuild reads.
 type metricsSpansPlanner struct {
-	Result shared.SQLRequestPlanner
-	Prefix string
+	Result  shared.SQLRequestPlanner
+	OnePass *onePassRead
+	Prefix  string
 }
 
 func (m *metricsSpansPlanner) Process(ctx *shared.PlannerContext) (sql.ISelect, error) {
+	if m.OnePass != nil {
+		return m.onePass(ctx)
+	}
 	withResult, withIds, err := resultSpanIds(ctx, m.Result, m.Prefix)
 	if err != nil {
 		return nil, err
 	}
+	return metricsTracesRead(ctx).
+		With(withResult, withIds).
+		AndWhere(
+			inSubquery(ctx, sql.NewRawObject("traces.trace_id"),
+				sql.NewSelect().Select(sql.NewRawObject("trace_id")).From(sql.NewWithRef(withIds))),
+			inSubquery(ctx, sql.NewRawObject("(traces.trace_id, traces.span_id)"), sql.NewWithRef(withIds))), nil
+}
+
+// metricsTracesRead is one row per span of the traces table that starts in ctx's range.
+func metricsTracesRead(ctx *shared.PlannerContext) sql.ISelect {
 	tsFrom, tsTo := timerange.SpanStart("traces.timestamp_ns", ctx.From.UnixNano(), ctx.To.UnixNano())
 	return sql.NewSelect().
-		With(withResult, withIds).
 		Select(
 			sql.NewSimpleCol("traces.trace_id", "trace_id"),
 			sql.NewSimpleCol("traces.span_id", "span_id"),
@@ -122,13 +170,8 @@ func (m *metricsSpansPlanner) Process(ctx *shared.PlannerContext) (sql.ISelect, 
 			sql.NewSimpleCol("any(traces.name)", "name"),
 			sql.NewSimpleCol("any(traces.service_name)", "service_name")).
 		From(sql.NewSimpleCol(tracesTable(ctx), "traces")).
-		AndWhere(
-			tsFrom,
-			tsTo,
-			inSubquery(ctx, sql.NewRawObject("traces.trace_id"),
-				sql.NewSelect().Select(sql.NewRawObject("trace_id")).From(sql.NewWithRef(withIds))),
-			inSubquery(ctx, sql.NewRawObject("(traces.trace_id, traces.span_id)"), sql.NewWithRef(withIds))).
-		GroupBy(sql.NewRawObject("traces.trace_id"), sql.NewRawObject("traces.span_id")), nil
+		AndWhere(tsFrom, tsTo).
+		GroupBy(sql.NewRawObject("traces.trace_id"), sql.NewRawObject("traces.span_id"))
 }
 
 // resultSpanIds evaluates result, a pipeline, and returns its span rows and
