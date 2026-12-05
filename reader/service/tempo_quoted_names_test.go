@@ -183,7 +183,7 @@ func TestQuotedNameStaysOneStringLiteralInMetricsBy(t *testing.T) {
 						return res, err
 					})
 					require.NoError(t, err)
-					requireOneLiteral(t, plan)
+					requireOneLiteral(t, plan.Metrics)
 				})
 			}
 		}
@@ -202,7 +202,7 @@ func TestQuotedNameStaysOneStringLiteralInCompare(t *testing.T) {
 					return tempo.BuildCompareQuery(&creq)
 				})
 			require.NoError(t, err)
-			requireOneLiteral(t, plan)
+			requireOneLiteral(t, plan.Metrics)
 		})
 	}
 }
