@@ -51,8 +51,9 @@ type MetricsRequest struct {
 
 // BuildMetricsRangeQuery builds a ClickHouse SQL query for a metrics range request.
 // It returns the query and the list of by-label keys (for result grouping).
-// A quantile_over_time query also returns one query-wide row, marked by a
-// query_wide column of 1 after value: its value is the list over all the spans.
+// A quantile_over_time query of several levels also returns one query-wide row,
+// marked by a query_wide column of 1 after value: its value is the list over all
+// the spans.
 func BuildMetricsRangeQuery(req *MetricsRequest) (sql.ISelect, []string, error) {
 	valueExpr, err := buildAggExpr(req.Fn, req.Attr, float64(req.StepNS)/1e9, req.Quantiles)
 	if err != nil {
@@ -63,7 +64,7 @@ func BuildMetricsRangeQuery(req *MetricsRequest) (sql.ISelect, []string, error) 
 		sql.NewCol(sql.NewRawObject(tsBucket), "ts"),
 		sql.NewCol(sql.NewRawObject(valueExpr), "value"),
 	}
-	queryWide := req.Fn == "quantile_over_time"
+	queryWide := HasQueryWideRow(req)
 	if queryWide {
 		columns = append(columns, sql.NewCol(sql.NewRawObject("grouping(ts)"), "query_wide"))
 	}
@@ -76,6 +77,11 @@ func BuildMetricsRangeQuery(req *MetricsRequest) (sql.ISelect, []string, error) 
 	query.GroupBy(groupBy...).
 		OrderBy(sql.NewOrderBy(sql.NewRawObject("ts"), sql.ORDER_BY_DIRECTION_ASC))
 	return query, resolvedByLabels, nil
+}
+
+// HasQueryWideRow reports whether req's range statement returns a query-wide row.
+func HasQueryWideRow(req *MetricsRequest) bool {
+	return req.Fn == "quantile_over_time" && len(req.Quantiles) > 1
 }
 
 // groupingWithQueryWide groups by keys and over the whole query.

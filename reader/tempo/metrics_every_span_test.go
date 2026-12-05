@@ -180,7 +180,7 @@ func TestEverySpanValuesReadTheRows(t *testing.T) {
 		{`{} | avg_over_time(duration)`, `avg(main.duration_ns) / 1e9 as value`},
 		{`{} | sum_over_time(duration)`, `sum(main.duration_ns) / 1e9 as value`},
 		{`{} | avg_over_time(duration) by (name, resource.service.name)`, `avg(main.duration_ns) / 1e9 as value, main.name as by_0, main.service_name as by_1`},
-		{`{} | quantile_over_time(duration, 0.5) by (name)`, `arrayMap(x -> x / 1e9, quantiles(0.5)(main.duration_ns)) as value`},
+		{`{} | quantile_over_time(duration, 0.5) by (name)`, `arrayMap(x -> x / 1e9, quantiles(0.5)(main.duration_ns)) as value, main.name as by_0`},
 	} {
 		for _, cluster := range []bool{false, true} {
 			table := map[bool]string{false: "tempo_traces", true: "tempo_traces_dist"}[cluster]
@@ -193,11 +193,35 @@ func TestEverySpanValuesReadTheRows(t *testing.T) {
 	}
 }
 
-// A range quantile reads the rows and adds a query-wide row.
+// An instant quantile list reads the rows into one array per group.
+func TestEverySpanInstantQuantileListReadsTheRows(t *testing.T) {
+	query := `{} | quantile_over_time(duration, .5, .9) by (name)`
+	got := renderEverySpan(t, query, true).instant
+	requireReadsTheRows(t, got, "tempo_traces_dist", query)
+	require.Contains(t, got, "arrayMap(x -> x / 1e9, quantiles(0.5, 0.9)(main.duration_ns)) as value, main.name as by_0")
+	require.True(t, strings.HasSuffix(got, "GROUP BY by_0"), got)
+}
+
+// A range quantile of one level reads the rows with no query-wide row.
 func TestEverySpanRangeQuantileReadsTheRows(t *testing.T) {
 	query := `{} | quantile_over_time(duration, 0.5) by (name)`
 	got := renderEverySpan(t, query, true).series
 	requireReadsTheRows(t, got, "tempo_traces_dist", query)
+	require.NotContains(t, got, "query_wide")
+	require.NotContains(t, got, "GROUPING SETS")
+	require.Contains(t, got, "GROUP BY ts, by_0 ORDER BY ts")
+
+	single := renderEverySpan(t, query, false).series
+	requireReadsTheRows(t, single, "tempo_traces", query)
+	require.NotContains(t, single, "query_wide")
+}
+
+// A range quantile of two or more levels reads the rows and adds a query-wide row.
+func TestEverySpanRangeQuantilesReadTheRowsWithAQueryWideRow(t *testing.T) {
+	query := `{} | quantile_over_time(duration, .5, .9) by (name)`
+	got := renderEverySpan(t, query, true).series
+	requireReadsTheRows(t, got, "tempo_traces_dist", query)
+	require.Contains(t, got, "FROM tempo_traces_dist as main")
 	require.Contains(t, got, "grouping(ts) as query_wide, main.name as by_0")
 	require.Contains(t, got, "GROUP BY GROUPING SETS ((ts, by_0), ())")
 }
