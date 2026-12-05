@@ -480,3 +480,30 @@ func TestUnresolvedPortionContext(t *testing.T) {
 		}
 	}
 }
+
+func TestExecutionLimitSecs(t *testing.T) {
+	deadline := time.Unix(1000, 0)
+	for _, c := range []struct {
+		left time.Duration
+		want int
+	}{
+		{left: 10 * time.Second, want: 10},
+		{left: 9500 * time.Millisecond, want: 10},
+		{left: 300 * time.Millisecond, want: 1},
+		{left: 0, want: 1},
+		{left: -time.Second, want: 1},
+	} {
+		if got := executionLimitSecs(deadline, deadline.Add(-c.left)); got != c.want {
+			t.Errorf("%v left: got %d, want %d", c.left, got, c.want)
+		}
+	}
+}
+
+func TestLaterProbeQueryGetsLessTime(t *testing.T) {
+	deadline := time.Unix(1000, 0)
+	first := executionLimitSecs(deadline, deadline.Add(-time.Minute))
+	later := executionLimitSecs(deadline, deadline.Add(-20*time.Second))
+	if first != 60 || later != 20 {
+		t.Errorf("first query %ds, later query %ds, want 60s then 20s", first, later)
+	}
+}
