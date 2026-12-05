@@ -28,7 +28,7 @@ The container image is published to `ghcr.io/metrico/gigapipe:latest` with multi
 
 - **`CLUSTER_NAME`** - Enables clustered mode and sets the cluster name. When set, gigapipe operates in distributed mode.
 - **`CLICKHOUSE_READ_DIST_SUFFIX`** - Suffix for read-path distributed tables (default: `_dist`). Used for cross-cluster reads in multi-cluster deployments. See [Cross-Cluster Deployment](#cross-cluster-deployment) below.
-- **`CLICKHOUSE_READ_CLUSTER`** - Cluster the read-path distributed tables span. It applies only when it differs from `CLUSTER_NAME` and `CLICKHOUSE_READ_DIST_SUFFIX` is set to a suffix other than `_dist`. Set it on readers too: TraceQL structural queries and `compare()` then run on each shard of this cluster, else of `CLUSTER_NAME` (see [Requirements](#requirements)).
+- **`CLICKHOUSE_READ_CLUSTER`** - Cluster the read-path distributed tables span. It applies only when it differs from `CLUSTER_NAME` and `CLICKHOUSE_READ_DIST_SUFFIX` is set to a suffix other than `_dist`. Set it on readers too: structural queries, `compare()` and TraceQL metrics with no spanset operator (`&&`, `||`, structural), scalar filter or `by()` stage then run on each shard of this cluster, else of `CLUSTER_NAME` (see [Requirements](#requirements)).
 
 ## Environment variable names
 
@@ -123,7 +123,8 @@ value per span from the attributes table, however many attribute rows are
 stored, and `histogram_over_time()` ignores the label. An instant
 `histogram_over_time()` returns no series. A custom `by` label is any but
 `name`, `span:name`, `duration`, `span:duration`, `resource.service.name`,
-`service.name` and `rootServiceName`. A `{}` that reads a nested-set field
+`service.name` and `rootServiceName`, so `.service.name` is one. A `{}` that
+reads a nested-set field
 reads one copy of a span in every function.
 
 ### Requirements
@@ -151,6 +152,24 @@ For the ClickHouse memory setting, see [ClickHouse memory](#clickhouse-memory).
 On a cluster, TraceQL queries need the ClickHouse analyzer: keep
 `enable_analyzer` at its default of 1 for the reader's user, including through
 `compatibility`.
+
+Structural queries, `compare()` and TraceQL metrics with no spanset operator
+(`&&`, `||`, structural), scalar filter or `by()` stage run on each shard of the
+cluster, so the same placement holds for them. In those metrics, a span whose
+attribute rows sit on another shard is lost, and a span stored on two shards
+counts twice. A lone `{}` that reads every cluster finds attributes on another
+shard; one that runs on each shard puts such a span under an empty label. With
+a read suffix other than `_dist` and
+`CLICKHOUSE_READ_CLUSTER` unset, they read only the local cluster, except that
+a lone `{}` reads all the clusters of the read table for every series, except
+`rate()` and `count_over_time()` under a custom `by` label and the range series
+of a `quantile_over_time()` of several levels, and for its exemplars, except
+under a custom `by` label on a function other than `histogram_over_time()`.
+A lone `{}` reads no nested-set field; for custom `by` labels, see
+[Metrics](#metrics).
+
+A `readonly=1` ClickHouse user needs settings of its own for some of these
+queries; see [ClickHouse access](#clickhouse-access).
 
 The nested-set intrinsics read values that a background numberer stores, which
 needs ClickHouse 24.9 or newer; see [The numberer](#the-numberer).
@@ -323,7 +342,7 @@ Without a `<secret>` in `remote_servers`, shards run the query as that cluster's
 
 For a `readonly=1` user on a cluster:
 
-Structural TraceQL metrics, autocomplete and `compare()` fail with code 164 (`Cannot modify 'prefer_localhost_replica' setting in readonly mode`), and where the read tables skip unavailable shards, so do structural searches and every `compare()`.
+Structural TraceQL metrics, autocomplete and `compare()` fail with code 164 (`Cannot modify 'prefer_localhost_replica' setting in readonly mode`), and where the read tables skip unavailable shards, so do structural searches and every `compare()`. Other metrics need no setting on the user.
 
 Without `prefer_localhost_replica=0`, a structural search that succeeds logs no [unresolved-trace warning](#depth-limit): the warning's probe changes that setting. Each refused probe prints the code 164 error to stdout and resets the reader's connection pool, at most once a minute.
 
