@@ -4,12 +4,14 @@ import (
 	"context"
 	gosql "database/sql"
 	"fmt"
+	"math"
 	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/metrico/qryn/v5/reader/logql/logql_transpiler/shared"
 	"github.com/metrico/qryn/v5/reader/model"
 	"github.com/metrico/qryn/v5/reader/traceql/traceql_ir"
@@ -119,8 +121,8 @@ func (w *unresolvedWarner) run(reqCtx context.Context, query *traceql_ir.Query, 
 		n, r, traceqlconfig.AncestryRoundsEnv, r, strings.Join(ids, ", ")))
 }
 
-// limited is ctx under one probe's time limit, which includes reading readonly.
-// The read has no deadline. The probe has one only when readonly reads 0.
+// limited is ctx under one probe's time limit; it carries a deadline only when
+// readonly reads 0.
 func (w *unresolvedWarner) limited(ctx context.Context, db model.ISqlxDB) (context.Context, context.CancelFunc) {
 	deadline := time.Now().Add(w.timeout)
 	timed, cancel := dsn.WithLimit(ctx, w.timeout)
@@ -226,6 +228,10 @@ func probeUnresolved(ctx context.Context, query *traceql_ir.Query, planCtx *shar
 
 // readUnresolved appends every row of stmt to found.
 func readUnresolved(ctx context.Context, db model.ISqlxDB, jump, stmt string, found []unresolvedFound) ([]unresolvedFound, error) {
+	if deadline, ok := ctx.Deadline(); ok {
+		secs := executionLimitSecs(deadline, time.Now())
+		ctx = clickhouse.Context(ctx, clickhouse.WithSettings(clickhouse.Settings{"max_execution_time": secs}))
+	}
 	rows, err := db.QueryCtx(ctx, stmt)
 	if err != nil {
 		return found, err
@@ -239,4 +245,10 @@ func readUnresolved(ctx context.Context, db model.ISqlxDB, jump, stmt string, fo
 		found = append(found, row)
 	}
 	return found, rows.Err()
+}
+
+// executionLimitSecs is the max_execution_time for a query sent at now: the
+// whole seconds left until deadline, rounded up, at least 1.
+func executionLimitSecs(deadline, now time.Time) int {
+	return max(1, int(math.Ceil(deadline.Sub(now).Seconds())))
 }
