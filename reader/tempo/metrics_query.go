@@ -181,25 +181,14 @@ func addByLabels(query sql.ISelect, groupBy *[]sql.SQLObject, byLabels []string,
 // buildAggExpr returns the ClickHouse aggregation expression for a metrics function.
 func buildAggExpr(fn string, attr string, divisor float64, quantiles []float64, scale float64) (string, error) {
 	if fn == "rate" {
-		if !isUnscaled(scale) {
-			return fmt.Sprintf("toFloat64(count(*)) / %g", divisor/scale), nil
-		}
-		return fmt.Sprintf("toFloat64(count(*)) / %f", divisor), nil
+		return countExpr(fn, "count(*)", divisor, scale), nil
 	}
 	if fn == "quantile_over_time" {
 		col := resolveAttrForAgg(attr)
 		if col == "" {
 			return "", fmt.Errorf("quantile_over_time requires an attribute argument")
 		}
-		levels := make([]string, len(quantiles))
-		for i, q := range quantiles {
-			levels[i] = fmt.Sprintf("%g", q)
-		}
-		expr := fmt.Sprintf("quantiles(%s)(%s)", strings.Join(levels, ", "), col)
-		if col == "main.duration_ns" {
-			expr = "arrayMap(x -> x / 1e9, " + expr + ")"
-		}
-		return expr, nil
+		return quantilesInSeconds(col, fmt.Sprintf("quantiles(%s)(%s)", quantileLevels(quantiles), col)), nil
 	}
 	if fn == "histogram_over_time" {
 		col := resolveAttrForAgg(attr)
@@ -220,7 +209,7 @@ func buildAggExpr(fn string, attr string, divisor float64, quantiles []float64, 
 		return "", fmt.Errorf("unsupported metrics function: %s", fn)
 	}
 	if !strings.Contains(tmpl, "%s") {
-		return scaledExpr(tmpl, scale), nil
+		return countExpr(fn, tmpl, divisor, scale), nil
 	}
 	col := resolveAttrForAgg(attr)
 	if col == "" {
@@ -235,6 +224,34 @@ func buildAggExpr(fn string, attr string, divisor float64, quantiles []float64, 
 		expr = scaledExpr(expr, scale)
 	}
 	return expr, nil
+}
+
+// quantileLevels are the levels of a quantiles aggregate.
+func quantileLevels(quantiles []float64) string {
+	levels := make([]string, len(quantiles))
+	for i, q := range quantiles {
+		levels[i] = fmt.Sprintf("%g", q)
+	}
+	return strings.Join(levels, ", ")
+}
+
+// quantilesInSeconds is expr, quantiles of col, in the unit of the series.
+func quantilesInSeconds(col, expr string) string {
+	if col == "main.duration_ns" {
+		return "arrayMap(x -> x / 1e9, " + expr + ")"
+	}
+	return expr
+}
+
+// countExpr is rate or count_over_time of the span count count.
+func countExpr(fn, count string, divisor, scale float64) string {
+	if fn != "rate" {
+		return scaledExpr(count, scale)
+	}
+	if !isUnscaled(scale) {
+		return fmt.Sprintf("toFloat64(%s) / %g", count, divisor/scale)
+	}
+	return fmt.Sprintf("toFloat64(%s) / %f", count, divisor)
 }
 
 // isUnscaled reports whether a Scale leaves results as counted: 1 or unset.

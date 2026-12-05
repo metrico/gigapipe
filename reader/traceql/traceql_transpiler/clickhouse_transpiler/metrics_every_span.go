@@ -12,6 +12,14 @@ type SpanRead func() sql.ISelect
 // ReadBuild builds a statement over read; cluster reports a Distributed read.
 type ReadBuild func(read SpanRead, cluster bool) (sql.ISelect, error)
 
+// ShardBuild builds a statement in two steps.
+type ShardBuild struct {
+	// Shard is one shard's statement over read and that shard's attribute table.
+	Shard func(read SpanRead, attrs string) (sql.ISelect, error)
+	// Result reads the rows of all the shards.
+	Result func(rows *sql.With) (sql.ISelect, error)
+}
+
 // EverySpan reports whether m reads every span in range: a lone `{}` with no
 // nested-set field.
 func (m *MetricsPlan) EverySpan() bool {
@@ -19,6 +27,37 @@ func (m *MetricsPlan) EverySpan() bool {
 		return false
 	}
 	return m.spans.OnePass.Result == nil && m.spans.OnePass.Filter == nil
+}
+
+// OverShards is a statement built by build, with its Shard run on each shard
+// over the traces rows; m is an EverySpan plan.
+func (m *MetricsPlan) OverShards(build ShardBuild) shared.SQLRequestPlanner {
+	return &everySpanShards{build: build, sample: m.mainSample}
+}
+
+type everySpanShards struct {
+	build  ShardBuild
+	sample sql.SQLCondition
+}
+
+func (e *everySpanShards) Process(ctx *shared.PlannerContext) (sql.ISelect, error) {
+	if !ctx.IsCluster {
+		rows, err := e.build.Shard(everySpanRead(ctx, e.sample), attrsTable(ctx))
+		if err != nil {
+			return nil, err
+		}
+		return e.build.Result(sql.NewWith(rows, "shard_rows"))
+	}
+	local := localContext(ctx)
+	shard, err := e.build.Shard(everySpanRead(local, e.sample), attrsTable(local))
+	if err != nil {
+		return nil, err
+	}
+	rows, err := selectOnEachShard(ctx, shard, "*")
+	if err != nil {
+		return nil, err
+	}
+	return e.build.Result(sql.NewWith(clusterSettings(ctx, rows), "shard_rows"))
 }
 
 // OverRows is a statement built by build over the traces rows, a copy of a span
