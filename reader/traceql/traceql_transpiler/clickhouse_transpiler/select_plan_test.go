@@ -26,7 +26,11 @@ func TestSelectStagesPlanNoStage(t *testing.T) {
 				t.Errorf("search plan = %s, want %s", got, c.search)
 			}
 			_, expr = metricsResult(t, planMetrics(t, c.query))
-			if got := describePlan(t, expr); got != c.metrics {
+			got := "{}"
+			if expr != nil {
+				got = describePlan(t, expr)
+			}
+			if got != c.metrics {
 				t.Errorf("metrics plan = %s, want %s", got, c.metrics)
 			}
 		})

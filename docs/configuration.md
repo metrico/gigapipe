@@ -110,6 +110,20 @@ Variables that are not Gigapipe-specific — `CLICKHOUSE_*`, `PORT`, `HOST`,
 
 Structural TraceQL queries need ClickHouse 24.9 or newer; see [Requirements](#requirements).
 
+### Metrics
+
+On a lone `{}`, every metrics function reads the rows as stored, so each copy
+of a span counts: a span stored twice counts twice in `rate()`,
+`count_over_time()` and `histogram_over_time()`, and is two values to
+`avg_over_time()`, `sum_over_time()`, `min_over_time()`, `max_over_time()` and
+`quantile_over_time()`. Search returns such a span once, so a lone `{}` metric
+can count more spans than its search returns. A custom `by` label takes one
+value per span from the attributes table, however many attribute rows are
+stored, and `histogram_over_time()` ignores the label. An instant
+`histogram_over_time()` returns no series. A custom `by` label is any but
+`name`, `span:name`, `duration`, `span:duration`, `resource.service.name`,
+`service.name` and `rootServiceName`.
+
 ### Requirements
 
 Queries that use a structural operator (`>`, `>>`, `<`, `<<`, `~` and their

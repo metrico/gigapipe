@@ -112,7 +112,7 @@ func labelValues(labels []model.MetricsKeyValue) []string {
 	return res
 }
 
-func collect[T any](t *testing.T, ch chan T, err error) []T {
+func collectAll[T any](t *testing.T, ch chan T, err error) []T {
 	t.Helper()
 	require.NoError(t, err)
 	res := []T{}
@@ -156,7 +156,7 @@ func checkWindow(t *testing.T, svc *TempoService, w zoneWindow, cluster bool) {
 	t.Run("search", func(t *testing.T) {
 		ch, _, err := svc.SearchTraceQL(ctx, filter+` | select(.y_`+w.name+`)`, 100, 100, from, to)
 		var found int
-		for _, batch := range collect(t, ch, err) {
+		for _, batch := range collectAll(t, ch, err) {
 			found += len(batch)
 			for _, trace := range batch {
 				require.NotEmpty(t, trace.SpanSet.Spans)
@@ -171,23 +171,23 @@ func checkWindow(t *testing.T, svc *TempoService, w zoneWindow, cluster bool) {
 	})
 	t.Run("all tags", func(t *testing.T) {
 		ch, err := svc.TagsV2(ctx, "", from, to, 100)
-		require.Contains(t, collect(t, ch, err), "y_"+w.name)
+		require.Contains(t, collectAll(t, ch, err), "y_"+w.name)
 	})
 	t.Run("filtered tags", func(t *testing.T) {
 		ch, err := svc.TagsV2(ctx, filter, from, to, 100)
-		require.Contains(t, collect(t, ch, err), "y_"+w.name)
+		require.Contains(t, collectAll(t, ch, err), "y_"+w.name)
 	})
 	t.Run("all values", func(t *testing.T) {
 		ch, err := svc.ValuesV2(ctx, "x", "", from, to, 100)
-		require.Contains(t, collect(t, ch, err), w.name)
+		require.Contains(t, collectAll(t, ch, err), w.name)
 	})
 	t.Run("filtered values", func(t *testing.T) {
 		ch, err := svc.ValuesV2(ctx, "x", filter, from, to, 100)
-		require.Contains(t, collect(t, ch, err), w.name)
+		require.Contains(t, collectAll(t, ch, err), w.name)
 	})
 	t.Run("tag search", func(t *testing.T) {
 		ch, err := svc.Search(ctx, fmt.Sprintf(`x="%s"`, w.name), 0, 0, 100, from.UnixNano(), to.UnixNano())
-		res := collect(t, ch, err)
+		res := collectAll(t, ch, err)
 		// Tag search reads the attributes of the shard it connects to.
 		if cluster {
 			require.NotEmpty(t, res)

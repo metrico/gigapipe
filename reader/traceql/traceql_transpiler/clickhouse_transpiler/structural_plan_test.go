@@ -300,7 +300,7 @@ func TestEveryEntryPointSkipsUnresolvedTraces(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			return plan
+			return plan.Metrics
 		},
 	}
 	for name, plan := range entries {

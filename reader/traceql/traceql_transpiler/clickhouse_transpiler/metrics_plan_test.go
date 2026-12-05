@@ -33,10 +33,11 @@ func planMetrics(t *testing.T, query string) shared.SQLRequestPlanner {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return plan
+	return plan.Metrics
 }
 
-// metricsResult unwraps a metrics plan down to its evaluated expression.
+// metricsResult unwraps a metrics plan down to its evaluated expression: nil
+// for a read that filters its spans itself.
 func metricsResult(t *testing.T, plan shared.SQLRequestPlanner) (structural bool, expr shared.SQLRequestPlanner) {
 	t.Helper()
 	if s, ok := plan.(*StructuralQueryPlanner); ok {
@@ -47,10 +48,14 @@ func metricsResult(t *testing.T, plan shared.SQLRequestPlanner) (structural bool
 	if !ok {
 		t.Fatalf("metrics plan is %T", plan)
 	}
+	if m.Spans.OnePass != nil {
+		return structural, m.Spans.OnePass.Result
+	}
 	return structural, m.Spans.Result
 }
 
-// Metrics count the spans search returns: the same evaluated expression.
+// Metrics count the spans search returns: the same evaluated expression. A
+// query the read filters itself has no expression of its own.
 func TestMetricsReadTheSearchResultSpans(t *testing.T) {
 	for _, query := range searchQueries {
 		if query == `{}` {
@@ -58,6 +63,9 @@ func TestMetricsReadTheSearchResultSpans(t *testing.T) {
 		}
 		t.Run(query, func(t *testing.T) {
 			structural, expr := metricsResult(t, planMetrics(t, query))
+			if expr == nil {
+				return
+			}
 			_, searchExpr := searchStages(t, planSearch(t, query))
 			if got, want := describePlan(t, expr), describePlan(t, searchExpr); got != want {
 				t.Errorf("metrics plan %s, search plan %s", got, want)
@@ -67,9 +75,8 @@ func TestMetricsReadTheSearchResultSpans(t *testing.T) {
 			}
 		})
 	}
-	_, expr := metricsResult(t, planMetrics(t, `{}`))
-	if got := describePlan(t, expr); got != "{}" {
-		t.Errorf("{} | rate() reads %s, want every span in range", got)
+	if _, expr := metricsResult(t, planMetrics(t, `{}`)); expr != nil {
+		t.Errorf("{} | rate() reads %s, want every span in range", describePlan(t, expr))
 	}
 }
 
@@ -88,6 +95,9 @@ func TestMetricsSpansAreUncapped(t *testing.T) {
 func TestMetricsSpansJoinResultSpansOnTraceAndSpan(t *testing.T) {
 	for _, query := range searchQueries {
 		t.Run(query, func(t *testing.T) {
+			if q := mustParseQuery(t, query); !q.NeedsWholeTrace() {
+				t.Skip("TestOnePassMetricsAreTheResultSpans covers it")
+			}
 			res := renderPlan(t, planMetrics(t, query), testPlannerContext(3))
 			if !regexp.MustCompile(`\(traces\.trace_id, traces\.span_id\) IN \(_\d+result_span_ids\)`).MatchString(res) {
 				t.Errorf("metrics spans are not the result spans by (trace_id, span_id):\n%s", res)
@@ -182,10 +192,10 @@ func TestCompareReadsBaselineAndSelectionSpans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := plan.(*StructuralQueryPlanner); !ok {
-		t.Fatalf("structural compare plan is %T", plan)
+	if _, ok := plan.Metrics.(*StructuralQueryPlanner); !ok {
+		t.Fatalf("structural compare plan is %T", plan.Metrics)
 	}
-	req, err := plan.Process(testPlannerContext(3))
+	req, err := plan.Metrics.Process(testPlannerContext(3))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,11 +213,11 @@ func TestCompareReadsBaselineAndSelectionSpans(t *testing.T) {
 		!strings.Contains(selection, "(traces.timestamp_ns) <= (86410000000000)") {
 		t.Errorf("selection spans are not over the query range:\n%s", selection)
 	}
-	plain := plan.(*StructuralQueryPlanner).Main.(*comparePlanner)
+	plain := plan.Metrics.(*StructuralQueryPlanner).Main.(*comparePlanner)
 	if got := describePlan(t, plain.Baseline.Result); got != ">>({.a},{.b})" {
 		t.Errorf("baseline plan %s", got)
 	}
-	if got := describePlan(t, plain.Selection.Result); got != "{.c,.d}" {
+	if got := describePlan(t, plain.Selection.OnePass.Result); got != "{.c,.d}" {
 		t.Errorf("selection plan %s", got)
 	}
 
@@ -219,7 +229,7 @@ func TestCompareReadsBaselineAndSelectionSpans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.(*comparePlanner).Selection != nil {
+	if plan.Metrics.(*comparePlanner).Selection != nil {
 		t.Errorf("compare({}) plans a selection")
 	}
 }
@@ -238,7 +248,7 @@ func TestMetricsReadNestedSetValuesOfTheResultSpans(t *testing.T) {
 	for _, cluster := range []bool{false, true} {
 		ctx := testPlannerContext(3)
 		ctx.IsCluster = cluster
-		res := regexp.MustCompile(`\b_\d+`).ReplaceAllString(renderPlan(t, plan, ctx), "_N")
+		res := regexp.MustCompile(`\b_\d+`).ReplaceAllString(renderPlan(t, plan.Metrics, ctx), "_N")
 		table, in := "tempo_traces_nested_set as ns", "(ns.trace_id IN ( SELECT trace_id FROM _Nresult_span_ids))"
 		if cluster {
 			table, in = "tempo_traces_nested_set_dist as ns", "(ns.trace_id GLOBAL IN ( SELECT trace_id FROM _Nresult_span_ids))"
