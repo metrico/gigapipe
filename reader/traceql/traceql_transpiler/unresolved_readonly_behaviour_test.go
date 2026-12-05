@@ -241,8 +241,8 @@ func TestProbeTimeLimitAsReadonlyUserOverHTTP(t *testing.T) {
 func testProbeTimeLimitAsWritableUser(t *testing.T, http bool) {
 	const (
 		limit = 2 * time.Second
-		// stopped bounds the server's run of the query: past limit plus the
-		// driver's margin, short of slowProbe(100)'s run.
+		// stopped bounds the server's run of the query: past limit, short of
+		// slowProbe(100)'s run.
 		stopped          = 15 * time.Second
 		codeTimeExceeded = 159
 	)
