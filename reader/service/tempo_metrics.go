@@ -44,11 +44,15 @@ func (t *TempoService) MetricsQueryRange(ctx context.Context, req *model.Metrics
 
 	mreq := metricsRequest(metricsFn, req, planCtx)
 	var resolvedByLabels []string
-	planner, err := clickhouse_transpiler.PlanMetrics(tq, func(spans *sql.With) (sql.ISelect, error) {
+	plan, err := clickhouse_transpiler.PlanMetrics(tq, func(spans *sql.With) (sql.ISelect, error) {
 		query, byLabels, err := tempo.BuildMetricsRangeQuery(over(mreq, spans))
 		resolvedByLabels = byLabels
 		return query, err
 	})
+	if err != nil {
+		return nil, err
+	}
+	planner, err := tempo.RangeSeries(plan, mreq, &resolvedByLabels)
 	if err != nil {
 		return nil, err
 	}
@@ -174,11 +178,7 @@ func (t *TempoService) MetricsQueryRange(ctx context.Context, req *model.Metrics
 	}
 	var exemplarRows []exRow
 	var exByLabels []string
-	exPlanner, err := clickhouse_transpiler.PlanMetrics(tq, func(spans *sql.With) (sql.ISelect, error) {
-		query, byLabels, err := tempo.BuildGenericExemplarsQuery(over(mreq, spans))
-		exByLabels = byLabels
-		return query, err
-	})
+	exPlanner, err := tempo.GenericExemplars(plan, mreq, &exByLabels)
 	if err == nil && wantsExemplars(tq) {
 		_ = queryMetrics(planCtx, exPlanner, func(exRows *stdsql.Rows) error {
 			var ts int64
@@ -306,11 +306,15 @@ func (t *TempoService) MetricsQueryInstant(ctx context.Context, req *model.Metri
 
 	mreq := metricsRequest(metricsFn, req, planCtx)
 	var resolvedByLabels []string
-	planner, err := clickhouse_transpiler.PlanMetrics(tq, func(spans *sql.With) (sql.ISelect, error) {
+	plan, err := clickhouse_transpiler.PlanMetrics(tq, func(spans *sql.With) (sql.ISelect, error) {
 		query, byLabels, err := tempo.BuildMetricsInstantQuery(over(mreq, spans))
 		resolvedByLabels = byLabels
 		return query, err
 	})
+	if err != nil {
+		return nil, err
+	}
+	planner, err := tempo.InstantSeries(plan, mreq, &resolvedByLabels)
 	if err != nil {
 		return nil, err
 	}
@@ -440,9 +444,13 @@ func executeHistogramRange(
 	planCtx *shared.PlannerContext,
 ) (*model.MetricsQueryRangeResponse, error) {
 	mreq := metricsRequest(tq.Metrics, req, planCtx)
-	planner, err := clickhouse_transpiler.PlanMetrics(tq, func(spans *sql.With) (sql.ISelect, error) {
+	plan, err := clickhouse_transpiler.PlanMetrics(tq, func(spans *sql.With) (sql.ISelect, error) {
 		return tempo.BuildHistogramRangeQuery(over(mreq, spans))
 	})
+	if err != nil {
+		return nil, err
+	}
+	planner, err := tempo.HistogramRange(plan, mreq)
 	if err != nil {
 		return nil, err
 	}
@@ -519,9 +527,7 @@ func executeHistogramRange(
 		spanTs   int64
 	}
 	var exemplarRows []exRow
-	exPlanner, err := clickhouse_transpiler.PlanMetrics(tq, func(spans *sql.With) (sql.ISelect, error) {
-		return tempo.BuildHistogramExemplarsQuery(over(mreq, spans))
-	})
+	exPlanner, err := tempo.HistogramExemplars(plan, mreq)
 	if err == nil && wantsExemplars(tq) {
 		_ = queryMetrics(planCtx, exPlanner, func(exRows *stdsql.Rows) error {
 			var ts int64
@@ -691,7 +697,7 @@ func queryCompare(tq *traceql_ir.Query, planCtx *shared.PlannerContext, add func
 	if tq.Metrics.Compare != nil {
 		selection = tq.Metrics.Compare.Filter
 	}
-	planner, err := clickhouse_transpiler.PlanCompare(tq, selection,
+	plan, err := clickhouse_transpiler.PlanCompare(tq, selection,
 		time.Unix(0, creq.BaselineFromNS), time.Unix(0, creq.BaselineToNS),
 		func(baseline, selection *sql.With) (sql.ISelect, error) {
 			creq.Baseline, creq.Selection = baseline, selection
@@ -700,7 +706,7 @@ func queryCompare(tq *traceql_ir.Query, planCtx *shared.PlannerContext, add func
 	if err != nil {
 		return err
 	}
-	return queryMetrics(planCtx, planner, func(rows *stdsql.Rows) error {
+	return queryMetrics(planCtx, plan.Metrics, func(rows *stdsql.Rows) error {
 		var row tempo.CompareResultRow
 		if err := rows.Scan(&row.Key, &row.Val, &row.SelectionCount, &row.BaselineCount); err != nil {
 			return err
