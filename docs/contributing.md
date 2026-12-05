@@ -76,6 +76,8 @@ recipes), plus parser-fuzz helpers for the query transpilers:
 make fmt-check                      # fail if any Go file is not gofmt-formatted
 make build                          # build the gigapipe binary the way CI does
 make test-unit                      # go test -race ./..., matching CI
+make test-integration               # integration tests against GIGAPIPE_URL (see test/integration/run.sh)
+make test-integration-cluster       # cluster migration lane on a two-node ClickHouse cluster (Docker)
 make lint                           # golangci-lint, gated to issues new since origin/master
 make fuzz HEAD=promql DURATION=60s  # run the native Go parser fuzz target for a query head
 ```
@@ -84,6 +86,7 @@ make fuzz HEAD=promql DURATION=60s  # run the native Go parser fuzz target for a
 installed first. If your fork's `origin/master` is behind,
 compare against another revision with `make lint LINT_NEW_FROM_REV=upstream/master`.
 Fuzzing can also be started from the "Parser fuzz" workflow in the Actions tab.
+`HEAD` is one of `promql`, `logql`, `traceql` or `prof` (the profiling selector parser).
 
 ## Submitting a Pull Request
 
