@@ -301,6 +301,9 @@
       -->
     <max_server_memory_usage_to_ram_ratio>0.9</max_server_memory_usage_to_ram_ratio>
 
+    <!-- Keep the hard limit fixed at the ratio of the container limit. -->
+    <memory_worker_dynamic_hard_limit>0</memory_worker_dynamic_hard_limit>
+
     <!-- Simple server-wide memory profiler. Collect a stack trace at every peak allocation step (in bytes).
          Data will be stored in system.trace_log table with query_id = empty string.
          Zero means disabled.
