@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/metrico/qryn/v5/reader/logql/logql_transpiler/shared"
 	traceql_ir "github.com/metrico/qryn/v5/reader/traceql/traceql_ir"
 )
 
@@ -66,9 +67,8 @@ func TestMetricsWithoutWholeTraceReadTracesOnce(t *testing.T) {
 						if !strings.Contains(stmt, "(traces.timestamp_ns) >") {
 							t.Errorf("read has no span start bound:\n%s", stmt)
 						}
-						if cluster && (!strings.Contains(stmt, "tempo_traces_dist as traces") ||
-							regexp.MustCompile(`[^L] IN \(`).MatchString(stmt)) {
-							t.Errorf("cluster read is not a Distributed read with GLOBAL IN:\n%s", stmt)
+						if cluster {
+							assertOnEachShard(t, stmt, ctx)
 						}
 					}
 				})
@@ -193,6 +193,9 @@ func TestCompareSidesReadTracesOnceEach(t *testing.T) {
 				if got := len(tracesReads.FindAllString(res, -1)); tc.reads > 0 && got != tc.reads {
 					t.Errorf("%d traces reads, want %d:\n%s", got, tc.reads, res)
 				}
+				if cluster {
+					assertOnEachShard(t, res, ctx)
+				}
 			})
 		}
 	}
@@ -206,7 +209,7 @@ func TestOnePassMetricsJoinNestedSetOverTheirOwnIds(t *testing.T) {
 				ctx := testPlannerContext(3)
 				ctx.IsCluster = cluster
 				res := renderPlan(t, planMetricsQuery(t, query).Metrics, ctx)
-				if !regexp.MustCompile(`ns\.trace_id (GLOBAL )?IN \( SELECT trace_id FROM \w*metrics_traces\)`).MatchString(res) {
+				if !regexp.MustCompile(`ns\.trace_id IN \( SELECT trace_id FROM \w*metrics_traces\)`).MatchString(res) {
 					t.Errorf("nested-set values aren't keyed by the read's ids:\n%s", res)
 				}
 				if got := len(tracesReads.FindAllString(res, -1)); got != 1 {
@@ -214,6 +217,9 @@ func TestOnePassMetricsJoinNestedSetOverTheirOwnIds(t *testing.T) {
 				}
 				if strings.Contains(res, "result_span_ids") {
 					t.Errorf("reads an ids statement:\n%s", res)
+				}
+				if cluster {
+					assertOnEachShard(t, res, ctx)
 				}
 			})
 		}
@@ -227,11 +233,7 @@ func TestOnePassMetricsFoldARootFilterOntoTheRead(t *testing.T) {
 		ctx := testPlannerContext(3)
 		ctx.IsCluster = cluster
 		res := renderPlan(t, planMetricsQuery(t, `{nestedSetParent < 0 && .a = "1"} | rate()`).Metrics, ctx)
-		in := "(traces.trace_id, traces.span_id) IN"
-		if cluster {
-			in = "(traces.trace_id, traces.span_id) GLOBAL IN"
-		}
-		for _, want := range []string{"max(traces.parent_id = '') as _root", in, "inner JOIN", "_root, 0"} {
+		for _, want := range []string{"max(traces.parent_id = '') as _root", "(traces.trace_id, traces.span_id) IN", "inner JOIN", "_root, 0"} {
 			if !strings.Contains(res, want) {
 				t.Errorf("no %q in:\n%s", want, res)
 			}
@@ -241,6 +243,9 @@ func TestOnePassMetricsFoldARootFilterOntoTheRead(t *testing.T) {
 		}
 		if strings.Contains(res, "result_span_ids") {
 			t.Errorf("reads an ids statement:\n%s", res)
+		}
+		if cluster {
+			assertOnEachShard(t, res, ctx)
 		}
 	}
 }
@@ -252,5 +257,43 @@ func TestLoneSelectorWithNestedSetFieldIsNotEverySpan(t *testing.T) {
 	}
 	if !planMetricsQuery(t, `{} | rate()`).EverySpan() {
 		t.Error("{} | rate() doesn't read every span")
+	}
+}
+
+// assertOnEachShard wants stmt to read the traces over local tables on each shard.
+func assertOnEachShard(t *testing.T, stmt string, ctx *shared.PlannerContext) {
+	t.Helper()
+	for _, want := range []string{"cluster('", "view(", "prefer_localhost_replica"} {
+		if !strings.Contains(stmt, want) {
+			t.Errorf("no %q in:\n%s", want, stmt)
+		}
+	}
+	for _, dist := range []string{"tempo_traces_dist", "tempo_traces_nested_set_dist", ctx.TracesAttrsDistTable} {
+		if strings.Contains(stmt, dist) {
+			t.Errorf("reads %s on a shard:\n%s", dist, stmt)
+		}
+	}
+}
+
+// skip_unavailable_shards sits on the read of the shards, not the outer statement.
+func TestOnePassMetricsSkipUnavailableShardsOnTheRead(t *testing.T) {
+	plan := planMetricsQuery(t, `{.a = 1} | rate()`)
+	over, err := plan.Over(countSpans)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, skip := range []bool{false, true} {
+		ctx := testPlannerContext(3)
+		ctx.IsCluster = true
+		ctx.SkipUnavailableShards = skip
+		for _, stmt := range []string{renderPlan(t, plan.Metrics, ctx), renderPlan(t, over, ctx)} {
+			setting := regexp.MustCompile(`metrics_spans as \(.* SETTINGS [^)]*skip_unavailable_shards=1`)
+			if setting.MatchString(stmt) != skip || strings.Count(stmt, "skip_unavailable_shards") > 1 {
+				t.Errorf("want skip_unavailable_shards once on the read = %v:\n%s", skip, stmt)
+			}
+			if strings.HasSuffix(stmt, "skip_unavailable_shards=1") {
+				t.Errorf("skip_unavailable_shards on the outer statement:\n%s", stmt)
+			}
+		}
 	}
 }

@@ -191,7 +191,7 @@ type metricsSpansPlanner struct {
 
 func (m *metricsSpansPlanner) Process(ctx *shared.PlannerContext) (sql.ISelect, error) {
 	if m.OnePass != nil {
-		return m.onePass(ctx)
+		return m.onePassOnEachShard(ctx)
 	}
 	withRows, withTraceIds, withSpanIds := idsOf(m.Ids, m.Prefix)
 	spans := metricsTracesRead(ctx).

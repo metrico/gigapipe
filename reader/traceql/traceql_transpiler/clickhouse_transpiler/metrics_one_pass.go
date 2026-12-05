@@ -47,7 +47,27 @@ func onePassOf(pipeline *traceql_ir.Pipeline, result shared.SQLRequestPlanner, s
 	return &onePassRead{Result: result, Sample: sample}
 }
 
-// onePass reads the spans of m.OnePass over ctx's traces table. The read's filter
+// onePassOnEachShard is m's one-pass read, on each shard of ctx's cluster.
+func (m *metricsSpansPlanner) onePassOnEachShard(ctx *shared.PlannerContext) (sql.ISelect, error) {
+	if !ctx.IsCluster {
+		return m.onePass(ctx)
+	}
+	shard, err := m.onePass(localContext(ctx))
+	if err != nil {
+		return nil, err
+	}
+	cols := []string{"trace_id", "span_id", "timestamp_ns", "duration_ns", "name", "service_name"}
+	for _, col := range m.NestedSet {
+		cols = append(cols, col.metrics())
+	}
+	res, err := onEachShard(ctx, shard, cols...)
+	if err != nil {
+		return nil, err
+	}
+	return clusterSettings(ctx, res), nil
+}
+
+// onePass reads the spans of m.OnePass over ctx's own tables. The read's filter
 // takes attributes, if it has any, from a pivot that also bounds the read.
 func (m *metricsSpansPlanner) onePass(ctx *shared.PlannerContext) (sql.ISelect, error) {
 	ctx = sampled(ctx, m.OnePass.Sample)
