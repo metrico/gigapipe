@@ -8,6 +8,7 @@ import (
 	model "github.com/metrico/qryn/v5/reader/model"
 	"github.com/metrico/qryn/v5/reader/traceql/timerange"
 	traceql_ir "github.com/metrico/qryn/v5/reader/traceql/traceql_ir"
+	"github.com/metrico/qryn/v5/reader/traceql/traceql_transpiler/clickhouse_transpiler"
 	sql "github.com/metrico/qryn/v5/reader/utils/sql_select"
 )
 
@@ -33,7 +34,9 @@ var metricsAggFn = map[string]string{
 // span it counts: trace_id, span_id, timestamp_ns, duration_ns, name and
 // service_name.
 type MetricsRequest struct {
-	Spans      *sql.With
+	Spans *sql.With
+	// Read starts a statement over span rows in place of Spans.
+	Read       clickhouse_transpiler.SpanRead
 	Fn         string
 	Attr       string
 	By         []string
@@ -42,6 +45,8 @@ type MetricsRequest struct {
 	ToNS       int64
 	StepNS     int64
 	AttrsTable string
+	// GlobalAttrsJoin joins the by-label pivot GLOBAL: Read is a Distributed table.
+	GlobalAttrsJoin bool
 }
 
 // BuildMetricsRangeQuery builds a ClickHouse SQL query for a metrics range request.
@@ -52,12 +57,12 @@ func BuildMetricsRangeQuery(req *MetricsRequest) (sql.ISelect, []string, error) 
 		return nil, nil, err
 	}
 	tsBucket := fmt.Sprintf("intDiv(main.timestamp_ns, %d) * %d", req.StepNS, req.StepNS)
-	query := spansQuery(req.Spans).Select(
+	query := spansQuery(req).Select(
 		sql.NewCol(sql.NewRawObject(tsBucket), "ts"),
 		sql.NewCol(sql.NewRawObject(valueExpr), "value"),
 	)
 	groupBy := []sql.SQLObject{sql.NewRawObject("ts")}
-	resolvedByLabels := addByLabels(query, &groupBy, req.By, req.FromNS, req.ToNS, req.AttrsTable)
+	resolvedByLabels := addByLabels(query, &groupBy, req.By, req.FromNS, req.ToNS, req.AttrsTable, req.GlobalAttrsJoin)
 	query.GroupBy(groupBy...).
 		OrderBy(sql.NewOrderBy(sql.NewRawObject("ts"), sql.ORDER_BY_DIRECTION_ASC))
 	return query, resolvedByLabels, nil
@@ -65,35 +70,42 @@ func BuildMetricsRangeQuery(req *MetricsRequest) (sql.ISelect, []string, error) 
 
 // BuildMetricsInstantQuery builds a ClickHouse SQL query for an instant metrics query.
 func BuildMetricsInstantQuery(req *MetricsRequest) (sql.ISelect, []string, error) {
-	windowS := float64(req.ToNS-req.FromNS) / 1e9
-	if windowS <= 0 {
-		windowS = 1
-	}
-	valueExpr, err := buildAggExpr(req.Fn, req.Attr, windowS, req.Percentile)
+	valueExpr, err := buildAggExpr(req.Fn, req.Attr, instantWindowS(req), req.Percentile)
 	if err != nil {
 		return nil, nil, err
 	}
-	query := spansQuery(req.Spans).Select(sql.NewCol(sql.NewRawObject(valueExpr), "value"))
+	query := spansQuery(req).Select(sql.NewCol(sql.NewRawObject(valueExpr), "value"))
 	var groupBy []sql.SQLObject
-	resolvedByLabels := addByLabels(query, &groupBy, req.By, req.FromNS, req.ToNS, req.AttrsTable)
+	resolvedByLabels := addByLabels(query, &groupBy, req.By, req.FromNS, req.ToNS, req.AttrsTable, req.GlobalAttrsJoin)
 	if len(groupBy) > 0 {
 		query.GroupBy(groupBy...)
 	}
 	return query, resolvedByLabels, nil
 }
 
-// spansQuery selects from spans as main.
-func spansQuery(spans *sql.With) sql.ISelect {
+// instantWindowS is the seconds an instant request's rate divides by.
+func instantWindowS(req *MetricsRequest) float64 {
+	if windowS := float64(req.ToNS-req.FromNS) / 1e9; windowS > 0 {
+		return windowS
+	}
+	return 1
+}
+
+// spansQuery starts a statement over req's span rows as main.
+func spansQuery(req *MetricsRequest) sql.ISelect {
+	if req.Read != nil {
+		return req.Read()
+	}
 	return sql.NewSelect().
-		With(spans).
-		From(sql.NewCol(sql.NewWithRef(spans), "main"))
+		With(req.Spans).
+		From(sql.NewCol(sql.NewWithRef(req.Spans), "main"))
 }
 
 // addByLabels adds a column and a group-by key to query per by-label:
 // intrinsics from main, then other attributes pivoted from the attributes
-// table. It returns the labels in column order.
+// table, GLOBAL when globalJoin. It returns the labels in column order.
 func addByLabels(query sql.ISelect, groupBy *[]sql.SQLObject, byLabels []string,
-	fromNS, toNS int64, attrsTable string) []string {
+	fromNS, toNS int64, attrsTable string, globalJoin bool) []string {
 	resolved := make([]string, 0, len(byLabels))
 	var custom []string
 	for i, label := range byLabels {
@@ -114,7 +126,11 @@ func addByLabels(query sql.ISelect, groupBy *[]sql.SQLObject, byLabels []string,
 	tsFrom, tsTo := timerange.SpanStart("timestamp_ns", fromNS, toNS)
 	byWith, byAliases := buildByPivotCTE(custom, sql.And(dateFrom, dateTo, tsFrom, tsTo), attrsTable)
 	query.AddWith(byWith)
-	query.AddJoin(sql.NewJoin("LEFT",
+	join := "LEFT"
+	if globalJoin {
+		join = "GLOBAL LEFT"
+	}
+	query.AddJoin(sql.NewJoin(join,
 		sql.NewCol(sql.NewWithRef(byWith), "by_attrs"),
 		sql.And(
 			sql.Eq(sql.NewRawObject("main.trace_id"), sql.NewRawObject("by_attrs.trace_id")),
@@ -220,9 +236,18 @@ func buildByPivotCTE(labels []string, window sql.SQLCondition, attrsTable string
 	for i, label := range labels {
 		ginKeys[i] = stripAttrPrefix(label)
 		aliases[i] = fmt.Sprintf("by_lbl_%d", i)
-		key, _ := sql.NewStringVal(ginKeys[i]).String(nil)
+		key := sql.NewStringVal(ginKeys[i])
 		selectCols = append(selectCols,
-			sql.NewCol(sql.NewRawObject("anyIf(val, key = "+key+")"), aliases[i]),
+			sql.NewCol(
+				sql.NewCustomCol(func(ctx *sql.Ctx, options ...int) (string, error) {
+					strKey, err := key.String(ctx, options...)
+					if err != nil {
+						return "", err
+					}
+					return fmt.Sprintf("anyIf(val, key = %s)", strKey), nil
+				}),
+				aliases[i],
+			),
 		)
 	}
 
@@ -262,7 +287,7 @@ func BuildHistogramRangeQuery(req *MetricsRequest) (sql.ISelect, error) {
 		return nil, err
 	}
 	tsBucket := fmt.Sprintf("intDiv(main.timestamp_ns, %d) * %d", req.StepNS, req.StepNS)
-	return spansQuery(req.Spans).
+	return spansQuery(req).
 		Select(
 			sql.NewCol(sql.NewRawObject(tsBucket), "ts"),
 			sql.NewCol(sql.NewRawObject(bucket), "bucket_ns"),
@@ -283,7 +308,7 @@ func BuildHistogramExemplarsQuery(req *MetricsRequest) (sql.ISelect, error) {
 		return nil, err
 	}
 	tsBucket := fmt.Sprintf("intDiv(main.timestamp_ns, %d) * %d", req.StepNS, req.StepNS)
-	return spansQuery(req.Spans).
+	return spansQuery(req).
 		Select(
 			sql.NewCol(sql.NewRawObject(tsBucket), "ts"),
 			sql.NewCol(sql.NewRawObject(bucket), "bucket_ns"),
@@ -318,12 +343,12 @@ type HistogramExemplar struct {
 // responses. It returns the by-labels in column order.
 func BuildGenericExemplarsQuery(req *MetricsRequest) (sql.ISelect, []string, error) {
 	tsBucket := fmt.Sprintf("intDiv(main.timestamp_ns, %d) * %d", req.StepNS, req.StepNS)
-	query := spansQuery(req.Spans).Select(
+	query := spansQuery(req).Select(
 		sql.NewCol(sql.NewRawObject(tsBucket), "ts"),
 		exemplarCols[0], exemplarCols[1], exemplarCols[2],
 	)
 	groupBy := []sql.SQLObject{sql.NewRawObject("ts")}
-	resolvedByLabels := addByLabels(query, &groupBy, req.By, req.FromNS, req.ToNS, req.AttrsTable)
+	resolvedByLabels := addByLabels(query, &groupBy, req.By, req.FromNS, req.ToNS, req.AttrsTable, req.GlobalAttrsJoin)
 	query.GroupBy(groupBy...).
 		OrderBy(sql.NewOrderBy(sql.NewRawObject("ts"), sql.ORDER_BY_DIRECTION_ASC))
 	return query, resolvedByLabels, nil

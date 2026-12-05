@@ -196,9 +196,9 @@ func TestFieldExpressionErrors(t *testing.T) {
 			if err == nil || err.Error() != c.err {
 				t.Errorf("search error = %v, want %s", err, c.err)
 			}
-			plan, err = PlanMetrics(q, countSpans)
+			metrics, err := PlanMetrics(q, countSpans)
 			if err == nil {
-				_, err = plan.Process(testPlannerContext(3))
+				_, err = metrics.Metrics.Process(testPlannerContext(3))
 			}
 			if err == nil || err.Error() != c.err {
 				t.Errorf("metrics error = %v, want %s", err, c.err)

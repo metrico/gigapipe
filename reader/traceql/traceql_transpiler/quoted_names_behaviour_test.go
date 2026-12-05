@@ -46,7 +46,7 @@ func (s *searchStore) byValues(t *testing.T, query string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, err := planner.Process(ctx)
+	req, err := planner.Metrics.Process(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
