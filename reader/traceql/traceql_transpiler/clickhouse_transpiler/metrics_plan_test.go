@@ -234,8 +234,8 @@ func TestCompareReadsBaselineAndSelectionSpans(t *testing.T) {
 	}
 }
 
-// Metrics read the stored nested-set values of the result spans, from the
-// distributed table on a cluster.
+// Metrics read the stored nested-set values of their spans, keyed by the
+// read's trace ids, from the distributed table on a cluster.
 func TestMetricsReadNestedSetValuesOfTheResultSpans(t *testing.T) {
 	q, err := traceql_ir.Parse(`{.a = 1} | avg_over_time(nestedSetRight) by (nestedSetLeft, nestedSetRight)`)
 	if err != nil {
@@ -249,9 +249,9 @@ func TestMetricsReadNestedSetValuesOfTheResultSpans(t *testing.T) {
 		ctx := testPlannerContext(3)
 		ctx.IsCluster = cluster
 		res := regexp.MustCompile(`\b_\d+`).ReplaceAllString(renderPlan(t, plan.Metrics, ctx), "_N")
-		table, in := "tempo_traces_nested_set as ns", "(ns.trace_id IN ( SELECT trace_id FROM _Nresult_span_ids))"
+		table, in := "tempo_traces_nested_set as ns", "(ns.trace_id IN ( SELECT trace_id FROM _Nmetrics_traces))"
 		if cluster {
-			table, in = "tempo_traces_nested_set_dist as ns", "(ns.trace_id GLOBAL IN ( SELECT trace_id FROM _Nresult_span_ids))"
+			table, in = "tempo_traces_nested_set_dist as ns", "(ns.trace_id GLOBAL IN ( SELECT trace_id FROM _Nmetrics_traces))"
 		}
 		for _, want := range []string{
 			table, in,

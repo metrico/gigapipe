@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -87,9 +88,10 @@ func metricsSpanStart(i int) int64 {
 	return metricsStart.Add(time.Duration(i) * time.Second).UnixNano()
 }
 
-// seed inserts spans, with name "s<id>" and duration id ms. On a cluster the
-// spans go through the Distributed tables with an empty oid, so a trace's
-// spans and attribute rows sit on one shard.
+// seed inserts spans, with name "s<id>" and duration id ms, and their
+// nested-set rows. On a cluster the spans go through the Distributed tables
+// with an empty oid, so a trace's spans, attribute and nested-set rows sit on
+// one shard.
 func (s *metricsStore) seed(t *testing.T, spans []metricsSpan) {
 	t.Helper()
 	var rows []string
@@ -106,6 +108,12 @@ func (s *metricsStore) seed(t *testing.T, spans []metricsSpan) {
 			sp.trace, sp.id, parent, sp.id, metricsSpanStart(i), sp.id*1000000, strings.Join(tags, ", ")))
 	}
 	const cols = "(trace_id, span_id, parent_id, name, timestamp_ns, duration_ns, tags)"
+	nestedSet := "tempo_traces_nested_set_dist"
+	if s.cluster == "" {
+		nestedSet = "tempo_traces_nested_set"
+	}
+	s.exec(t, "INSERT INTO "+nestedSet+" (trace_id, span_id, date, left, right, parent, version) VALUES "+
+		strings.Join(nestedSetRows(spans), ", "))
 	if s.cluster == "" {
 		s.exec(t, "INSERT INTO traces_input "+cols+" VALUES "+strings.Join(rows, ", "))
 		return
@@ -121,20 +129,73 @@ func (s *metricsStore) seed(t *testing.T, spans []metricsSpan) {
 		SELECT '', toDate(intDiv(timestamp_ns, 1000000000)), tags.1, tags.2, unhex(trace_id)::FixedString(16),
 		       unhex(span_id)::FixedString(8), timestamp_ns, duration_ns
 		FROM seed_input ARRAY JOIN tags`)
-	for _, table := range []string{"tempo_traces_dist", "tempo_traces_attrs_gin_dist"} {
+	for _, table := range []string{"tempo_traces_dist", "tempo_traces_attrs_gin_dist", nestedSet} {
 		s.exec(t, "SYSTEM FLUSH DISTRIBUTED "+table)
 	}
 	var perTrace, shards uint64
 	if err := s.conn.QueryRow(context.Background(), `SELECT max(c), uniqExact(shard) FROM
 		(SELECT trace_id, uniqExact(_shard_num) c, any(_shard_num) shard FROM (
 			SELECT trace_id, _shard_num FROM tempo_traces_dist
-			UNION ALL SELECT trace_id, _shard_num FROM tempo_traces_attrs_gin_dist)
+			UNION ALL SELECT trace_id, _shard_num FROM tempo_traces_attrs_gin_dist
+			UNION ALL SELECT trace_id, _shard_num FROM tempo_traces_nested_set_dist)
 		GROUP BY trace_id)`).Scan(&perTrace, &shards); err != nil {
 		t.Fatal(err)
 	}
 	if perTrace != 1 || shards < 2 {
 		t.Fatalf("traces on %d shards with up to %d shards per trace, want 2 and 1", shards, perTrace)
 	}
+}
+
+// nestedSetRows number each trace of spans depth first, a span once: left and
+// right bound its subtree, and parent is its parent's left, -1 for a root and 0
+// under a missing parent.
+func nestedSetRows(spans []metricsSpan) []string {
+	type key struct{ trace, id int }
+	seen := map[key]bool{}
+	children := map[key][]int{}
+	var traces []int
+	for _, sp := range spans {
+		if seen[key{sp.trace, sp.id}] {
+			continue
+		}
+		if !slices.Contains(traces, sp.trace) {
+			traces = append(traces, sp.trace)
+		}
+		seen[key{sp.trace, sp.id}] = true
+	}
+	for _, sp := range spans {
+		k := key{sp.trace, sp.parent}
+		if sp.parent != 0 && !seen[k] {
+			k = key{sp.trace, -1}
+		}
+		if !slices.Contains(children[k], sp.id) {
+			children[k] = append(children[k], sp.id)
+		}
+	}
+	var rows []string
+	for _, trace := range traces {
+		n := 0
+		var visit func(id, parent int)
+		visit = func(id, parent int) {
+			n++
+			left := n
+			i := len(rows)
+			rows = append(rows, "")
+			for _, c := range children[key{trace, id}] {
+				visit(c, left)
+			}
+			n++
+			rows[i] = fmt.Sprintf("(unhex('%032x'), unhex('%016x'), '%s', %d, %d, %d, 1)",
+				trace, id, metricsStart.Format(time.DateOnly), left, n, parent)
+		}
+		for _, id := range children[key{trace, 0}] {
+			visit(id, -1)
+		}
+		for _, id := range children[key{trace, -1}] {
+			visit(id, 0)
+		}
+	}
+	return rows
 }
 
 // metricsTraces are trees, a tree with a dangling subtree, a rootless trace,
@@ -574,7 +635,8 @@ func testEverySpanValuesByLabel(t *testing.T, cluster bool) {
 }
 
 // gatedQueries need no whole trace, each paired with a query of the same spans
-// that does: a trace filter every spanset passes. Lone `{}` copies are not seeded.
+// that does: a trace filter every spanset passes. Lone `{}` copies are not
+// seeded. A structural pipeline is an ids read both ways, as a control.
 var gatedQueries = []struct{ pipeline, fn string }{
 	{`{}`, `rate()`},
 	{`{}`, `count_over_time() by (name)`},
@@ -601,7 +663,30 @@ var gatedQueries = []struct{ pipeline, fn string }{
 	{`{.a = "1"}`, `compare({.b = "1"})`},
 	{`{.a = "1"}`, `compare({})`},
 	{`{duration > 5ms}`, `compare({.a = "1"})`},
+	{`{}`, `count_over_time() by (nestedSetLeft)`},
+	{`{.b = "1"}`, `max_over_time(nestedSetRight) by (nestedSetParent, name)`},
+	{`{nestedSetParent < 0}`, `rate()`},
+	{`{nestedSetLeft > 2}`, `count_over_time() by (name)`},
+	{`{nestedSetParent < 0 && .a = "1"}`, `count_over_time()`},
+	{`{nestedSetParent < 0 && .a = "1"}`, `avg_over_time(nestedSetRight)`},
+	{`{nestedSetParent < 0 && nestedSetLeft > 0 && .a = "1"}`, `rate()`},
+	{`{nestedSetParent < 0 || .a = "1"}`, `count_over_time() by (name)`},
+	{`{nestedSetParent < 0 && duration > 1ms && .a = "1"}`, `rate()`},
+	{`{nestedSetRight - nestedSetLeft = 1 && .a = "1"}`, `rate()`},
+	{`{nestedSetParent < 0} | select(.b)`, `rate()`},
+	{`{.b = "1"}`, `avg_over_time(nestedSetRight) by (nestedSetLeft)`},
+	{`{nestedSetLeft > 2}`, `avg_over_time(nestedSetRight)`},
+	{`{.a = "1"} >> {.b = "1"}`, `avg_over_time(nestedSetRight) by (nestedSetLeft)`},
+	{`{nestedSetParent < 0}`, `compare({.a = "1"})`},
+	{`{nestedSetParent < 0 && .a = "1"}`, `compare({.b = "1"})`},
+	{`{}`, `compare({nestedSetParent < 0})`},
+	{`{}`, `compare({nestedSetParent < 0 && .a = "1"})`},
+	{`{.a = "1"} >> {.b = "1"}`, `compare({nestedSetLeft > 2})`},
 }
+
+// gatedNoMatch lists the gatedQueries pipelines that match no seeded span;
+// their range result is empty.
+var gatedNoMatch = map[string]bool{`{.c = "1"}`: true}
 
 // Each gated read returns what the ids statement over the same spans returns,
 // on the range endpoint (exemplar counts included) and the instant one.
@@ -613,6 +698,12 @@ func testGatedReadMatchesTheIdsStatement(t *testing.T, cluster bool) {
 		ids := q.pipeline + " | count() > 0 | " + q.fn
 		for _, step := range []time.Duration{30 * time.Second, time.Second} {
 			got, want := s.rangeResult(t, gated, step), s.rangeResult(t, ids, step)
+			if resultFailed(t, "range "+step.String(), gated, got, ids, want) {
+				continue
+			}
+			if (len(want) == 0) != gatedNoMatch[q.pipeline] {
+				t.Errorf("range %s at %v: the ids statement returns %d rows", ids, step, len(want))
+			}
 			if strings.Join(got, "\n") != strings.Join(want, "\n") {
 				t.Errorf("range %s at %v:\n%s\nwant (%s):\n%s", gated, step,
 					strings.Join(got, "\n"), ids, strings.Join(want, "\n"))
@@ -621,10 +712,33 @@ func testGatedReadMatchesTheIdsStatement(t *testing.T, cluster bool) {
 		if strings.HasPrefix(q.fn, "histogram") {
 			continue
 		}
-		if got, want := s.instantResult(t, gated), s.instantResult(t, ids); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		got, want := s.instantResult(t, gated), s.instantResult(t, ids)
+		if resultFailed(t, "instant", gated, got, ids, want) {
+			continue
+		}
+		if len(want) == 0 {
+			t.Errorf("instant %s: the ids statement returns no rows", ids)
+		}
+		if strings.Join(got, "\n") != strings.Join(want, "\n") {
 			t.Errorf("instant %s:\n%s\nwant (%s):\n%s", gated, strings.Join(got, "\n"), ids, strings.Join(want, "\n"))
 		}
 	}
+}
+
+// resultFailed reports an error from either statement and returns whether one failed.
+func resultFailed(t *testing.T, kind, gated string, got []string, ids string, want []string) bool {
+	t.Helper()
+	failed := false
+	for _, r := range []struct {
+		query string
+		lines []string
+	}{{gated, got}, {ids, want}} {
+		if len(r.lines) > 0 && strings.HasPrefix(r.lines[0], "error: ") {
+			t.Errorf("%s %s: %s", kind, r.query, r.lines[0])
+			failed = true
+		}
+	}
+	return failed
 }
 
 // nameTotals sums query's range samples per span name, over the series whose
@@ -668,6 +782,9 @@ func testCompareSelectionMatchesTheIdsStatement(t *testing.T, cluster bool) {
 		{`{}`, `duration > 5ms`, `{duration > 5ms}`},
 		{`{}`, `.b = "1"`, `{.b = "1"}`},
 		{`{duration > 5ms}`, `.a = "1"`, `{duration > 5ms && .a = "1"}`},
+		{`{}`, `nestedSetParent < 0`, `{nestedSetParent < 0}`},
+		{`{}`, `nestedSetParent < 0 && .a = "1"`, `{nestedSetParent < 0 && .a = "1"}`},
+		{`{.b = "1"}`, `nestedSetLeft > 2`, `{.b = "1" && nestedSetLeft > 2}`},
 	} {
 		query := tc.baseline + " | compare({" + tc.selection + "}, 100)"
 		want := s.nameTotals(t, tc.both+" | count() > 0 | count_over_time() by (name)", "")

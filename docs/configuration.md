@@ -122,7 +122,8 @@ value per span from the attributes table, however many attribute rows are
 stored, and `histogram_over_time()` ignores the label. An instant
 `histogram_over_time()` returns no series. A custom `by` label is any but
 `name`, `span:name`, `duration`, `span:duration`, `resource.service.name`,
-`service.name` and `rootServiceName`.
+`service.name` and `rootServiceName`. A `{}` that reads a nested-set field
+reads one copy of a span in every function.
 
 ### Requirements
 

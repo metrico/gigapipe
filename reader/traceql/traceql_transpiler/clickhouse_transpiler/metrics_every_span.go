@@ -12,9 +12,10 @@ type SpanRead func() sql.ISelect
 // ReadBuild builds a statement over read; cluster reports a Distributed read.
 type ReadBuild func(read SpanRead, cluster bool) (sql.ISelect, error)
 
-// EverySpan reports whether m reads every span in range: a lone `{}`.
+// EverySpan reports whether m reads every span in range: a lone `{}` with no
+// nested-set field.
 func (m *MetricsPlan) EverySpan() bool {
-	if m.spans == nil || m.spans.OnePass == nil {
+	if m.spans == nil || m.spans.OnePass == nil || len(m.spans.NestedSet) > 0 {
 		return false
 	}
 	return m.spans.OnePass.Result == nil && m.spans.OnePass.Filter == nil

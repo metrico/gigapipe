@@ -45,7 +45,7 @@ func PlanMetrics(query *traceql_ir.Query, build MetricsBuild) (*MetricsPlan, err
 		return nil, err
 	}
 	spans := &metricsSpansPlanner{Prefix: p.getPrefix(), NestedSet: metricsNestedSet(query.Metrics)}
-	if query.NeedsWholeTrace() || len(spans.NestedSet) > 0 {
+	if query.NeedsWholeTrace() {
 		spans.Result = result
 	} else {
 		spans.OnePass = onePassOf(&query.Pipeline, result)

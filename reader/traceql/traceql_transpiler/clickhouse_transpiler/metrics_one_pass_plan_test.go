@@ -197,3 +197,60 @@ func TestCompareSidesReadTracesOnceEach(t *testing.T) {
 		}
 	}
 }
+
+// A nested-set field hangs off the read, keyed by the read's own trace ids.
+func TestOnePassMetricsJoinNestedSetOverTheirOwnIds(t *testing.T) {
+	for _, query := range []string{`{nestedSetLeft > 2} | rate()`, `{.a = 1} | avg_over_time(nestedSetRight)`, `{} | rate() by (nestedSetLeft)`} {
+		for _, cluster := range []bool{false, true} {
+			t.Run(query, func(t *testing.T) {
+				ctx := testPlannerContext(3)
+				ctx.IsCluster = cluster
+				res := renderPlan(t, planMetricsQuery(t, query).Metrics, ctx)
+				if !regexp.MustCompile(`ns\.trace_id (GLOBAL )?IN \( SELECT trace_id FROM \w*metrics_traces\)`).MatchString(res) {
+					t.Errorf("nested-set values aren't keyed by the read's ids:\n%s", res)
+				}
+				if got := len(tracesReads.FindAllString(res, -1)); got != 1 {
+					t.Errorf("%d traces reads, want 1:\n%s", got, res)
+				}
+				if strings.Contains(res, "result_span_ids") {
+					t.Errorf("reads an ids statement:\n%s", res)
+				}
+			})
+		}
+	}
+}
+
+// A root filter beside an attribute reads the root flag from the one read, and
+// keeps the attribute's values and the flag in one filter.
+func TestOnePassMetricsFoldARootFilterOntoTheRead(t *testing.T) {
+	for _, cluster := range []bool{false, true} {
+		ctx := testPlannerContext(3)
+		ctx.IsCluster = cluster
+		res := renderPlan(t, planMetricsQuery(t, `{nestedSetParent < 0 && .a = "1"} | rate()`).Metrics, ctx)
+		in := "(traces.trace_id, traces.span_id) IN"
+		if cluster {
+			in = "(traces.trace_id, traces.span_id) GLOBAL IN"
+		}
+		for _, want := range []string{"max(traces.parent_id = '') as _root", in, "inner JOIN", "_root, 0"} {
+			if !strings.Contains(res, want) {
+				t.Errorf("no %q in:\n%s", want, res)
+			}
+		}
+		if got := len(tracesReads.FindAllString(res, -1)); got != 1 {
+			t.Errorf("%d traces reads, want 1:\n%s", got, res)
+		}
+		if strings.Contains(res, "result_span_ids") {
+			t.Errorf("reads an ids statement:\n%s", res)
+		}
+	}
+}
+
+// A lone `{}` that reads a nested-set field joins it off the one-pass read.
+func TestLoneSelectorWithNestedSetFieldIsNotEverySpan(t *testing.T) {
+	if planMetricsQuery(t, `{} | rate() by (nestedSetLeft)`).EverySpan() {
+		t.Error("{} | rate() by (nestedSetLeft) reads every span")
+	}
+	if !planMetricsQuery(t, `{} | rate()`).EverySpan() {
+		t.Error("{} | rate() doesn't read every span")
+	}
+}
