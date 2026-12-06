@@ -1,7 +1,7 @@
 {
  "TestSearchCycles/dangling/{.a = \"1\"} \u0026~ {.b = \"1\"}/0": [],
  "TestSearchCycles/dangling/{.a = \"1\"} \u003e {.b = \"1\"}/0": [
-  "trace 14 start=+0 ms=0 root=/s5",
+  "trace 14 start=+0 ms=0 root=/s1",
   "  set matched=1 [span 2@+1/10 b=\"1\"]"
  ],
  "TestSearchCycles/one-hop/{.a = \"1\"} !\u003c {.b = \"1\"}/0": [
