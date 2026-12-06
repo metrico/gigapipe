@@ -167,6 +167,24 @@ func TestTracesRoundTrip(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("service names v2 with time range", func(t *testing.T) {
+		var resp struct {
+			TagValues []struct {
+				Value string `json:"value"`
+			} `json:"tagValues"`
+		}
+		mustUnmarshal(t, apiGet(t, "/api/v2/search/tag/resource.service.name/values", window), &resp)
+		var got []string
+		for _, v := range resp.TagValues {
+			got = append(got, v.Value)
+		}
+		for _, svc := range fixture.Services {
+			if !slices.Contains(got, svc.Name) {
+				t.Errorf("v2 service values %v do not include %q", got, svc.Name)
+			}
+		}
+	})
 }
 
 func withQuery(v url.Values, q string) url.Values {
