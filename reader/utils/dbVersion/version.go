@@ -74,6 +74,33 @@ func (v VersionInfo) HasCapability(name string) bool {
 // queries, which need recursive CTEs over the analyzer (clickhouse 24.9+).
 const CapStructuralQueries = "ch_structural_queries"
 
+// Settings of shard-local statements.
+const (
+	SettingPreferLocalhostReplica = "prefer_localhost_replica"
+	SettingSkipUnavailableShards  = "skip_unavailable_shards"
+)
+
+// RefusedSetting is the key set when the cluster reader's ClickHouse user can't
+// give setting name the value shard-local statements need.
+func RefusedSetting(name string) string {
+	return "ch_refused_setting_" + name
+}
+
+// Refuses reports whether RefusedSetting(setting) is set.
+func (v VersionInfo) Refuses(setting string) bool {
+	return v.HasCapability(RefusedSetting(setting))
+}
+
+// serverInfoQuery selects the server's version and, on a cluster, the settings
+// of shard-local statements the user neither has nor may change.
+func serverInfoQuery(dist bool) string {
+	if !dist {
+		return `SELECT version(), emptyArrayString()`
+	}
+	return fmt.Sprintf(`SELECT version(), (SELECT groupArray(name) FROM system.settings WHERE readonly = 1
+AND (name, value) IN (('%s', '1'), ('%s', '0')))`, SettingPreferLocalhostReplica, SettingSkipUnavailableShards)
+}
+
 // serverCapabilities lists the capabilities of a clickhouse version() string
 // like "24.9.1.3278".
 func serverCapabilities(version string) []string {
@@ -177,15 +204,18 @@ FROM %s WHERE type='update' GROUP BY fingerprint HAVING _name!=''`, MarkerMetric
 		_versions[CapMetrics15s] = 0
 	}
 
-	// Probe the server for optional SQL features. A failed probe leaves the
-	// capability absent, which degrades to the compatible path rather than an
-	// error, so a transient error here is not fatal to the query.
-	if verRows, err := db.QueryCtx(ctx, `SELECT version()`); err == nil {
+	// A failed probe is not fatal: it leaves every server-version capability
+	// absent and every setting allowed.
+	if verRows, err := db.QueryCtx(ctx, serverInfoQuery(dist)); err == nil {
 		var serverVersion string
+		var refused []string
 		if verRows.Next() {
-			if err := verRows.Scan(&serverVersion); err == nil {
+			if err := verRows.Scan(&serverVersion, &refused); err == nil {
 				for _, c := range serverCapabilities(serverVersion) {
 					_versions[c] = 0
+				}
+				for _, name := range refused {
+					_versions[RefusedSetting(name)] = 0
 				}
 			}
 		}

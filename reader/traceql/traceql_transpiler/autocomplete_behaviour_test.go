@@ -90,12 +90,16 @@ func (s *searchStore) suggest(t *testing.T, kind, query string, run searchRun) [
 	if err != nil {
 		t.Fatal(err)
 	}
+	versions := s.versions
+	if versions == nil {
+		versions = dbversion.VersionInfo{dbversion.CapStructuralQueries: 0}
+	}
 	ctx := &shared.PlannerContext{
 		Ctx: context.Background(), CHDb: s.db, IsCluster: s.cluster != "",
 		// To an hour on reaches the seeded date in tempo_traces_kv's date bounds.
 		From: spanStart.Add(-time.Minute), To: spanStart.Add(time.Hour),
 		Limit: int64(run.limit), AncestryRounds: run.rounds,
-		VersionInfo: dbversion.VersionInfo{dbversion.CapStructuralQueries: 0},
+		VersionInfo: versions,
 	}
 	distconfig.Init()
 	tables.PopulateTableNames(ctx, &model.DataDatabasesMap{Config: &config.ClokiBaseDataBase{

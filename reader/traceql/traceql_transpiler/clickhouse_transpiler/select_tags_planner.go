@@ -43,17 +43,23 @@ func selectRows(ctx *shared.PlannerContext, col string, where ...sql.SQLConditio
 // Result's spans that pass Where. On a cluster each shard matches and reads
 // its own spans and the coordinator merges the values.
 type resultAttrsPlanner struct {
-	Result shared.SQLRequestPlanner
-	Prefix string
-	Col    string
-	Where  []sql.SQLCondition
+	Result     shared.SQLRequestPlanner
+	Prefix     string
+	Col        string
+	Where      []sql.SQLCondition
+	Structural bool
 }
 
 func (r *resultAttrsPlanner) Process(ctx *shared.PlannerContext) (sql.ISelect, error) {
 	if !ctx.IsCluster {
-		return r.read(ctx)
+		return r.read(ctx, ctx)
 	}
-	shard, err := r.read(localContext(ctx))
+	local := localContext(ctx)
+	// This form needs no settings.
+	if !r.Structural && shardSettingsRefused(ctx) {
+		return r.read(ctx, local)
+	}
+	shard, err := r.read(local, local)
 	if err != nil {
 		return nil, err
 	}
@@ -69,8 +75,10 @@ func (r *resultAttrsPlanner) Process(ctx *shared.PlannerContext) (sql.ISelect, e
 	return clusterSettings(ctx, res), nil
 }
 
-func (r *resultAttrsPlanner) read(ctx *shared.PlannerContext) (sql.ISelect, error) {
-	main, err := r.Result.Process(ctx)
+// read reads the attribute rows over ctx's tables and matches the spans over
+// resultCtx's, which are not Distributed on a cluster.
+func (r *resultAttrsPlanner) read(ctx, resultCtx *shared.PlannerContext) (sql.ISelect, error) {
+	main, err := r.Result.Process(resultCtx)
 	if err != nil {
 		return nil, err
 	}

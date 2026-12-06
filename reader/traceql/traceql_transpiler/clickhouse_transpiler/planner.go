@@ -56,7 +56,7 @@ func planAutocomplete(query *traceql_ir.Query, col string, where ...sql.SQLCondi
 		return nil, err
 	}
 	return &SearchPlan{Data: p.structuralGate(&resultAttrsPlanner{
-		Result: result, Prefix: p.getPrefix(), Col: col, Where: where,
+		Result: result, Prefix: p.getPrefix(), Col: col, Where: where, Structural: p.query.HasStructural(),
 	}), Portioned: true}, nil
 }
 

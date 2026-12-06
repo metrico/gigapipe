@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/metrico/qryn/v5/reader/logql/logql_transpiler/shared"
+	dbversion "github.com/metrico/qryn/v5/reader/utils/dbVersion"
 	sql "github.com/metrico/qryn/v5/reader/utils/sql_select"
 )
 
@@ -65,7 +66,7 @@ func onEachShard(ctx *shared.PlannerContext, shard sql.ISelect, cols ...string) 
 	if err != nil {
 		return nil, err
 	}
-	return res.SetSetting("prefer_localhost_replica", "0"), nil
+	return res.SetSetting(dbversion.SettingPreferLocalhostReplica, "0"), nil
 }
 
 // selectOnEachShard selects cols of shard, a statement over localContext(ctx),
@@ -105,9 +106,16 @@ func clusterView(ctx *shared.PlannerContext, shard sql.ISelect) (sql.SQLObject, 
 // unavailable shards are skipped when the read tables skip them.
 func clusterSettings(ctx *shared.PlannerContext, stmt sql.ISelect) sql.ISelect {
 	if ctx.IsCluster && ctx.SkipUnavailableShards {
-		return stmt.SetSetting("skip_unavailable_shards", "1")
+		return stmt.SetSetting(dbversion.SettingSkipUnavailableShards, "1")
 	}
 	return stmt
+}
+
+// shardSettingsRefused reports whether ctx's user can't change a setting that
+// onEachShard and clusterSettings set.
+func shardSettingsRefused(ctx *shared.PlannerContext) bool {
+	return ctx.VersionInfo.Refuses(dbversion.SettingPreferLocalhostReplica) ||
+		ctx.SkipUnavailableShards && ctx.VersionInfo.Refuses(dbversion.SettingSkipUnavailableShards)
 }
 
 // localContext is ctx planning one shard's reads: each per-trace table names

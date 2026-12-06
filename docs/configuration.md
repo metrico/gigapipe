@@ -342,7 +342,7 @@ Without a `<secret>` in `remote_servers`, shards run the query as that cluster's
 
 For a `readonly=1` user on a cluster:
 
-Structural TraceQL metrics, filtered tag and value autocomplete and `compare()` fail with code 164 (`Cannot modify 'prefer_localhost_replica' setting in readonly mode`), and where the read tables skip unavailable shards, so do structural searches, filtered tag and value autocomplete and every `compare()`. Other metrics need no setting on the user.
+Structural TraceQL metrics, structural autocomplete and structural `compare()` fail with code 164 (`Cannot modify 'prefer_localhost_replica' setting in readonly mode`), and where the read tables skip unavailable shards, so do structural searches and every `compare()`. Other metrics and autocomplete need no setting on the user. If the user lacks a setting it would need, other filtered autocomplete reads the Distributed tables instead of running whole on each shard.
 
 Without `prefer_localhost_replica=0`, a structural search that succeeds logs no [unresolved-trace warning](#depth-limit): the warning's probe changes that setting. Each refused probe prints the code 164 error to stdout and resets the reader's connection pool, at most once a minute.
 

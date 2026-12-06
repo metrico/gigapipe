@@ -46,7 +46,13 @@ func (s *searchStore) asReader(t *testing.T, settings string, skip, http bool) *
 		}
 	})
 	res := *s
-	res.db = &dsn.StableSqlxDBWrapper{DB: open(), GetDB: open}
+	res.db = &dsn.StableSqlxDBWrapper{DB: open(), GetDB: open, Name: user}
+	distconfig.Init()
+	versions, err := dbversion.GetVersionInfo(context.Background(), s.cluster != "", res.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.versions = versions
 	res.skipUnavailable = skip
 	res.user = user
 	return &res
@@ -125,7 +131,8 @@ var readerStructural = []string{
 	`{.a = "1"} >> {.b = "1"} | select(.a)`,
 }
 
-// A read-only user configured as documented reads what the admin reads.
+// A read-only user configured as documented reads what the admin reads, with
+// the admin's statements.
 func TestReadonlyReaderMatchesAdminOnCluster(t *testing.T) {
 	admin := openSearchStore(t, true, false)
 	admin.seedStructural(t)
@@ -137,7 +144,10 @@ func TestReadonlyReaderMatchesAdminOnCluster(t *testing.T) {
 			base.skipUnavailable = c.skip
 			user := admin.asReader(t, c.settings, c.skip, false)
 			assertSameResults(t, readerSearches(t, user, searches), readerSearches(t, &base, searches))
+			rec := &statementRecorder{ISqlxDB: user.db}
+			user.db = rec
 			assertSameResults(t, readerSuggestions(t, user, suggestions), readerSuggestions(t, &base, suggestions))
+			assertAutocompleteForm(t, rec, true)
 		})
 	}
 }
@@ -155,27 +165,86 @@ func TestReadonlyReaderMatchesAdminOverHTTPOnCluster(t *testing.T) {
 	assertSameResults(t, readerSuggestions(t, user, queries), readerSuggestions(t, admin, queries))
 }
 
-// A bare readonly=1 user fails filtered autocomplete on the setting the
+// assertAutocompleteForm wants rec to hold filtered autocomplete statements, all
+// of them run whole on each shard, or none.
+func assertAutocompleteForm(t *testing.T, rec *statementRecorder, perShard bool) {
+	t.Helper()
+	n := 0
+	for _, q := range rec.takeStatements() {
+		if !readsResultSpans(q) {
+			continue
+		}
+		n++
+		if strings.Contains(q, "prefer_localhost_replica") != perShard {
+			t.Errorf("per shard = %t, want %t:\n%.400s", !perShard, perShard, q)
+		}
+	}
+	if n == 0 {
+		t.Error("no filtered autocomplete statement")
+	}
+}
+
+// A user that can't change a setting of the per-shard statement gets the admin's
+// suggestions for filters without structural operators, whole and in portions.
+func TestReadonlyReaderWithoutSettingsAutocompletesOnCluster(t *testing.T) {
+	admin := openSearchStore(t, true, false)
+	admin.traceID = spreadTraceID
+	admin.seedStructural(t)
+	queries := slices.Concat(plainAutocompletes, portionedScalarAndSpanOnly, []string{`{nestedSetParent < 0 && .a = "1"}`})
+	for _, c := range []struct {
+		name, settings string
+		skip, http     bool
+	}{
+		{"bare", "readonly = 1", false, false},
+		{"bare with skip", "readonly = 1", true, false},
+		{"without skip", readerSettings[0].settings, true, false},
+		{"bare over HTTP", "readonly = 1", false, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if c.http && os.Getenv(chtest.HTTPAddrEnv) == "" {
+				t.Skipf("%s is not set", chtest.HTTPAddrEnv)
+			}
+			base := *admin
+			base.skipUnavailable = c.skip
+			user := admin.asReader(t, c.settings, c.skip, c.http)
+			rec := &statementRecorder{ISqlxDB: user.db}
+			user.db = rec
+			for _, run := range []searchRun{{limit: searchLimit}, {limit: 3}, {limit: searchLimit, portions: 3}} {
+				for _, query := range queries {
+					for _, kind := range autocompleteKinds {
+						got, want := user.suggest(t, kind, query, run), base.suggest(t, kind, query, run)
+						if isReaderError(want) || !slices.Equal(got, want) {
+							t.Errorf("%s %s %+v:\ngot  %.300q\nwant %.300q", kind, query, run, got, want)
+						}
+					}
+				}
+			}
+			assertAutocompleteForm(t, rec, false)
+		})
+	}
+}
+
+// A bare readonly=1 user fails structural autocomplete on the setting the
 // statement changes, and reads the rest as the admin does.
 func TestReadonlyReaderWithoutSettingFailsOnCluster(t *testing.T) {
 	admin := openSearchStore(t, true, false)
 	admin.seedStructural(t)
 	user := admin.asReader(t, "readonly = 1", false, false)
-	assertReadonlyError(t, readerSuggestions(t, user, slices.Concat(readerStructural, plainAutocompletes)), "prefer_localhost_replica")
+	assertReadonlyError(t, readerSuggestions(t, user, readerStructural), "prefer_localhost_replica")
 	searches := slices.Concat(readerStructural, plainSearches)
 	assertSameResults(t, readerSearches(t, user, searches), readerSearches(t, admin, searches))
 	assertSameResults(t, readerSuggestions(t, user, allSpansAutocompletes), readerSuggestions(t, admin, allSpansAutocompletes))
 }
 
 // With skip_unavailable_shards on the read tables, a user without that setting
-// fails structural searches and filtered autocomplete, and reads the rest as the
-// admin does.
+// fails structural searches and autocomplete, and reads the rest as the admin
+// does.
 func TestReadonlyReaderWithoutSkipFailsOnCluster(t *testing.T) {
 	admin := openSearchStore(t, true, false)
 	admin.seedStructural(t)
 	user := admin.asReader(t, readerSettings[0].settings, true, false)
 	assertReadonlyError(t, readerSearches(t, user, readerStructural), "skip_unavailable_shards")
-	assertReadonlyError(t, readerSuggestions(t, user, slices.Concat(readerStructural, plainAutocompletes)), "skip_unavailable_shards")
+	assertReadonlyError(t, readerSuggestions(t, user, readerStructural), "skip_unavailable_shards")
 	base := *admin
 	base.skipUnavailable = true
 	assertSameResults(t, readerSearches(t, user, plainSearches), readerSearches(t, &base, plainSearches))

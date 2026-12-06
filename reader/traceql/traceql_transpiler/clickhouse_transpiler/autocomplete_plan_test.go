@@ -1,6 +1,8 @@
 package clickhouse_transpiler
 
 import (
+	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -9,6 +11,7 @@ import (
 	"github.com/metrico/qryn/v5/reader/logql/logql_transpiler/shared"
 	"github.com/metrico/qryn/v5/reader/plugins"
 	traceql_ir "github.com/metrico/qryn/v5/reader/traceql/traceql_ir"
+	dbversion "github.com/metrico/qryn/v5/reader/utils/dbVersion"
 )
 
 // autocompletePlans plans tags v2 and values v2 of key x for query.
@@ -323,6 +326,49 @@ func TestAutocompleteRunsWholeOnEachShard(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+// A user that can't change a setting of the per-shard statement reads the
+// Distributed attrs, each shard matching its own spans, without settings.
+func TestAutocompleteWithoutSettingsMatchesSpansShardLocally(t *testing.T) {
+	dist := regexp.MustCompile(`\w+_dist\b`)
+	outer := regexp.MustCompile(`FROM tempo_traces_attrs_gin_dist as traces_idx WHERE .*\(traces_idx\.trace_id, traces_idx\.span_id\) IN \(\w*result_span_ids\)`)
+	for _, c := range []struct {
+		refused        string
+		skip, perShard bool
+	}{
+		{"prefer_localhost_replica", false, false},
+		{"prefer_localhost_replica", true, false},
+		{"skip_unavailable_shards", true, false},
+		{"skip_unavailable_shards", false, true},
+	} {
+		for _, query := range filteredQueries() {
+			perShard := c.perShard || slices.Contains(structuralQueries, query)
+			for kind, plan := range autocompletePlans(t, query) {
+				t.Run(fmt.Sprintf("%s skip=%t %s %s", c.refused, c.skip, kind, query), func(t *testing.T) {
+					ctx := testPlannerContext(3)
+					ctx.IsCluster, ctx.SkipUnavailableShards = true, c.skip
+					ctx.VersionInfo = maps.Clone(ctx.VersionInfo)
+					ctx.VersionInfo[dbversion.RefusedSetting(c.refused)] = 0
+					res := renderPlan(t, plan.Data, ctx)
+					if perShard {
+						if !strings.Contains(res, "FROM cluster(") || !strings.Contains(res, "prefer_localhost_replica=0") {
+							t.Errorf("not run on each shard:\n%s", res)
+						}
+						return
+					}
+					if n := len(dist.FindAllString(res, -1)); n != 1 || !outer.MatchString(res) {
+						t.Errorf("want one distributed read, the outer attrs read, filtered by a plain IN (%d found):\n%s", n, res)
+					}
+					for _, bad := range []string{"GLOBAL", "cluster(", "SETTINGS"} {
+						if strings.Contains(res, bad) {
+							t.Errorf("statement holds %q:\n%s", bad, res)
+						}
+					}
+				})
+			}
 		}
 	}
 }

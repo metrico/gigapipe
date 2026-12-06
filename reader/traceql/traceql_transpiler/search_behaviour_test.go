@@ -55,6 +55,8 @@ type searchStore struct {
 	skipUnavailable bool
 	// user is the ClickHouse user reading s, when it is not the admin.
 	user string
+	// versions is user's version info; nil is a server with structural queries.
+	versions dbversion.VersionInfo
 	// traceID is the hex trace id seeded for a span's trace; nil is the
 	// trace number, zero-padded.
 	traceID func(trace int) string
