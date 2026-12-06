@@ -574,7 +574,8 @@ func testSearchCycles(t *testing.T, cluster bool) {
 	})
 	s.assertResults(t, "one-hop", []string{`{.a = "1"} > {.b = "1"}`, `{.a = "1"} ~ {.b = "1"}`, `{.a = "1"} !< {.b = "1"}`}, searchRun{})
 	s.assertResults(t, "transitive", []string{`{.a = "1"} >> {.b = "1"}`, `{.a = "1"} !<< {.b = "1"}`}, searchRun{})
-	s.seed(t, []span{{20, 5, 98, []string{"b"}}})
+	// Span 5 starts after root span 1, so the trace root is s1.
+	s.seedStarts(t, []span{{20, 5, 98, []string{"b"}}}, func(int) int64 { return spanStart.UnixNano() + 4 })
 	s.assertResults(t, "dangling", []string{`{.a = "1"} > {.b = "1"}`, `{.a = "1"} &~ {.b = "1"}`}, searchRun{})
 }
 
