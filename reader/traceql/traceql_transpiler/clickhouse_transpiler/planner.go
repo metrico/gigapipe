@@ -29,9 +29,7 @@ func PlanTagsV2(query *traceql_ir.Query) (*SearchPlan, error) {
 	if filter, err := durationOnlyFilter(query); filter != nil || err != nil {
 		return &SearchPlan{Data: &RowAttrsPlanner{Col: "key", Where: []sql.SQLCondition{filter}}}, err
 	}
-	return planAutocomplete(query, func(prefix string) shared.SQLRequestPlanner {
-		return &SelectTagsPlanner{Prefix: prefix}
-	})
+	return planAutocomplete(query, "key")
 }
 
 // PlanValuesV2 plans the values of attribute key of the spans a search for
@@ -46,23 +44,20 @@ func PlanValuesV2(query *traceql_ir.Query, key string) (*SearchPlan, error) {
 			sql.Eq(sql.NewRawObject("key"), sql.NewStringVal(key)), filter,
 		}}}, err
 	}
-	return planAutocomplete(query, func(prefix string) shared.SQLRequestPlanner {
-		return &SelectValuesPlanner{Prefix: prefix, Key: key}
-	})
+	return planAutocomplete(query, "val", sql.Eq(sql.NewRawObject("key"), sql.NewStringVal(key)))
 }
 
-// planAutocomplete plans Ids, the result span ids of query by trace, and
-// Data, attrs over them in SearchResultTable.
-func planAutocomplete(query *traceql_ir.Query, attrs func(prefix string) shared.SQLRequestPlanner) (*SearchPlan, error) {
+// planAutocomplete plans the distinct values of col of the attribute rows of
+// query's result spans that pass where, in one statement.
+func planAutocomplete(query *traceql_ir.Query, col string, where ...sql.SQLCondition) (*SearchPlan, error) {
 	p := &planner{query: query}
 	result, err := p.planQuery()
 	if err != nil {
 		return nil, err
 	}
-	return &SearchPlan{
-		Ids:  []IdsStatement{{Table: SearchResultTable, Statement: p.structuralIds(&spanIdsPlanner{Result: result})}},
-		Data: attrs(p.getPrefix()),
-	}, nil
+	return &SearchPlan{Data: p.structuralGate(&resultAttrsPlanner{
+		Result: result, Prefix: p.getPrefix(), Col: col, Where: where,
+	}), Portioned: true}, nil
 }
 
 // AllSpans reports whether query selects every span: no query, or a lone

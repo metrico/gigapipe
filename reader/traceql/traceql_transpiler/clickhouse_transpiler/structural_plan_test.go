@@ -279,10 +279,10 @@ func TestEveryEntryPointSkipsUnresolvedTraces(t *testing.T) {
 			return planSearch(t, query+" | count() > 1").Ids[0].Statement
 		},
 		"tags": func(t *testing.T, query string) shared.SQLRequestPlanner {
-			return autocompletePlans(t, query)["tags"].Ids[0].Statement
+			return autocompletePlans(t, query)["tags"].Data
 		},
 		"values": func(t *testing.T, query string) shared.SQLRequestPlanner {
-			return autocompletePlans(t, query)["values"].Ids[0].Statement
+			return autocompletePlans(t, query)["values"].Data
 		},
 		"compare": func(t *testing.T, query string) shared.SQLRequestPlanner {
 			q, err := traceql_ir.Parse("(" + query + ") | compare({.c = 3})")
@@ -521,10 +521,10 @@ func TestTreeReadIsUnboundedWithoutAQueryEnd(t *testing.T) {
 	}
 }
 
-// Autocomplete ids statements bound the tree read like search.
+// Autocomplete statements bound the tree read like search.
 func TestAutocompleteTreeReadIsBounded(t *testing.T) {
 	for kind, plan := range autocompletePlans(t, `{.a} >> {.b}`) {
-		if res := renderPlan(t, plan.Ids[0].Statement, testPlannerContext(3)); !strings.Contains(res, treeReadBound) {
+		if res := renderPlan(t, plan.Data, testPlannerContext(3)); !strings.Contains(res, treeReadBound) {
 			t.Errorf("%s: no %q:\n%s", kind, treeReadBound, res)
 		}
 	}

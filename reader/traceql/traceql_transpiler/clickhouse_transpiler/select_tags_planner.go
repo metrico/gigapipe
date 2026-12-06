@@ -61,3 +61,48 @@ func selectRows(ctx *shared.PlannerContext, col string, where ...sql.SQLConditio
 	}
 	return res
 }
+
+// resultAttrsPlanner reads the distinct values of Col of the attribute rows of
+// Result's spans that pass Where. On a cluster each shard matches and reads
+// its own spans and the coordinator merges the values.
+type resultAttrsPlanner struct {
+	Result shared.SQLRequestPlanner
+	Prefix string
+	Col    string
+	Where  []sql.SQLCondition
+}
+
+func (r *resultAttrsPlanner) Process(ctx *shared.PlannerContext) (sql.ISelect, error) {
+	if !ctx.IsCluster {
+		return r.read(ctx)
+	}
+	shard, err := r.read(localContext(ctx))
+	if err != nil {
+		return nil, err
+	}
+	res, err := onEachShard(ctx, shard, r.Col)
+	if err != nil {
+		return nil, err
+	}
+	res = res.GroupBy(sql.NewRawObject(r.Col)).
+		OrderBy(sql.NewOrderBy(sql.NewRawObject(r.Col), sql.ORDER_BY_DIRECTION_ASC))
+	if ctx.Limit > 0 {
+		res = res.Limit(sql.NewIntVal(ctx.Limit))
+	}
+	return clusterSettings(ctx, res), nil
+}
+
+func (r *resultAttrsPlanner) read(ctx *shared.PlannerContext) (sql.ISelect, error) {
+	main, err := r.Result.Process(ctx)
+	if err != nil {
+		return nil, err
+	}
+	withResult := sql.NewWith(main, r.Prefix+"result_spans")
+	withIds := sql.NewWith(sql.NewSelect().
+		Select(sql.NewRawObject("trace_id"), sql.NewRawObject("span_id")).
+		From(sql.NewWithRef(withResult)), r.Prefix+"result_span_ids")
+	conds := append([]sql.SQLCondition{
+		plainIn(sql.NewRawObject("(traces_idx.trace_id, traces_idx.span_id)"), sql.NewWithRef(withIds)),
+	}, r.Where...)
+	return selectRows(ctx, r.Col, conds...).With(withResult, withIds), nil
+}

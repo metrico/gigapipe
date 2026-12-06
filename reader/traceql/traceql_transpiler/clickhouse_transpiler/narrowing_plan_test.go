@@ -25,7 +25,7 @@ func narrowingPlans(t *testing.T, query string) map[string]shared.SQLRequestPlan
 	t.Helper()
 	plans := map[string]shared.SQLRequestPlanner{}
 	for kind, plan := range autocompletePlans(t, query) {
-		plans[kind] = plan.Ids[0].Statement
+		plans[kind] = plan.Data
 	}
 	plans["search"] = planSearch(t, query).Ids[0].Statement
 	plans["metrics"] = spansStatement(planMetrics(t, query))

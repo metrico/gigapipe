@@ -50,8 +50,8 @@ func TestAutocompleteWithoutSelectorReadsEveryKeyAndValue(t *testing.T) {
 	}
 }
 
-// Filtered queries read their result spans in two statements, by complexity
-// portions when costly.
+// Filtered queries read their result spans' attrs in one statement, by
+// complexity portions when costly.
 func TestAutocompleteWithSelectorEstimatesComplexity(t *testing.T) {
 	for _, query := range []string{`{.a = 1}`, `{.a = 1} || {.b = 2}`, `{} >> {.b = 2}`} {
 		for kind, plan := range map[string]func(*traceql_ir.Query) (shared.GenericTraceRequestProcessor[string], error){
@@ -68,8 +68,8 @@ func TestAutocompleteWithSelectorEstimatesComplexity(t *testing.T) {
 			if !ok {
 				t.Fatalf("%s %s is %T", kind, query, res)
 			}
-			if len(e.main.Ids) == 0 || e.main.Data == nil {
-				t.Errorf("%s %s: plan %#v, want a search and a data statement", kind, query, e.main)
+			if len(e.main.Ids) != 0 || e.main.Data == nil || !e.main.Portioned {
+				t.Errorf("%s %s: plan %#v, want one portioned data statement", kind, query, e.main)
 			}
 			if _, ok := e.complexRequestProcessor.(*complexAutocompleteRequestProcessor); !ok {
 				t.Errorf("%s %s: complex processor is %T", kind, query, e.complexRequestProcessor)

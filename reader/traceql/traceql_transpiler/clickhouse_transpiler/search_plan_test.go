@@ -97,7 +97,11 @@ func renderPlan(t *testing.T, planner shared.SQLRequestPlanner, ctx *shared.Plan
 // renderSearch renders plan's Search and Data statements, in that order.
 func renderSearch(t *testing.T, plan *SearchPlan, ctx *shared.PlannerContext) string {
 	t.Helper()
-	return renderPlan(t, plan.Ids[0].Statement, ctx) + ";\n" + renderPlan(t, plan.Data, ctx)
+	res := ""
+	for _, ids := range plan.Ids {
+		res += renderPlan(t, ids.Statement, ctx) + ";\n"
+	}
+	return res + renderPlan(t, plan.Data, ctx)
 }
 
 func planSearch(t *testing.T, query string) *SearchPlan {

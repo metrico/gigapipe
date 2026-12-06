@@ -13,6 +13,8 @@ const SearchResultTable = "_search_result"
 type SearchPlan struct {
 	Ids  []IdsStatement
 	Data shared.SQLRequestPlanner
+	// Portioned plans may be read by complexity portions.
+	Portioned bool
 }
 
 // searchRowsPlanner returns Main's rows as a search's ids rows: the ids, then

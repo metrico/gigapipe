@@ -10,8 +10,8 @@ import (
 	traceql_ir "github.com/metrico/qryn/v5/reader/traceql/traceql_ir"
 )
 
-// idsStatements are the ids statements of metrics, compare() and
-// autocomplete over query, by name; compare()'s selection statement aside.
+// idsStatements are the ids statements of metrics and compare() over query,
+// by name; compare()'s selection statement aside.
 func idsStatements(t *testing.T, query string) map[string]shared.SQLRequestPlanner {
 	t.Helper()
 	q, err := traceql_ir.Parse(query + " | compare({.c = 3})")
@@ -22,22 +22,7 @@ func idsStatements(t *testing.T, query string) map[string]shared.SQLRequestPlann
 	if err != nil {
 		t.Fatal(err)
 	}
-	q, err = traceql_ir.Parse(query)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tags, err := PlanTagsV2(q)
-	if err != nil {
-		t.Fatal(err)
-	}
-	values, err := PlanValuesV2(q, "a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	res := map[string]shared.SQLRequestPlanner{
-		"tags":   tags.Ids[0].Statement,
-		"values": values.Ids[0].Statement,
-	}
+	res := map[string]shared.SQLRequestPlanner{}
 	if metrics := planMetrics(t, query); len(metrics.Ids) > 0 {
 		res["metrics"] = metrics.Ids[0].Statement
 		res["compare"] = cmp.Ids[0].Statement

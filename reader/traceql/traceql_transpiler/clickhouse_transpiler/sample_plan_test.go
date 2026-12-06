@@ -140,7 +140,7 @@ func TestSampleOnlyAppliesToMetricsFractions(t *testing.T) {
 	query := `{.a = 1} >> {} with(sample=0.25, exemplars=2)`
 	plans := map[string]shared.SQLRequestPlanner{"search": planSearch(t, query).Ids[0].Statement}
 	for kind, plan := range autocompletePlans(t, query) {
-		plans[kind+" search"], plans[kind+" data"] = plan.Ids[0].Statement, plan.Data
+		plans[kind] = plan.Data
 	}
 	for kind, plan := range plans {
 		if res := renderPlan(t, plan, testPlannerContext(3)); sampleCond.MatchString(res) {

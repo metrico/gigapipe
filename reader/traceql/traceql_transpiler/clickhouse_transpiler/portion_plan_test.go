@@ -336,7 +336,7 @@ func tableReads(s string) map[string][]string {
 	return res
 }
 
-// Every table read of a portioned autocomplete, ids and data statements, keeps
+// Every table read of a portioned autocomplete keeps
 // the portion's trace_id ranges, single node and on a cluster.
 func TestAutocompletePortionNarrowsEveryRead(t *testing.T) {
 	for _, cluster := range []bool{false, true} {
@@ -347,7 +347,7 @@ func TestAutocompletePortionNarrowsEveryRead(t *testing.T) {
 					ctx.IsCluster = cluster
 					ctx.RandomFilter = shared.RandomFilter{Max: 3, I: 1, TraceIDRanges: true}
 					reads := 0
-					for name, p := range map[string]shared.SQLRequestPlanner{"ids": plan.Ids[0].Statement, "data": plan.Data} {
+					for name, p := range map[string]shared.SQLRequestPlanner{"data": plan.Data} {
 						req, err := p.Process(ctx)
 						if err != nil {
 							t.Fatal(err)
