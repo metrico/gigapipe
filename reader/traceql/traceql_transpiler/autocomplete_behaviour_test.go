@@ -274,8 +274,13 @@ func (r *statementRecorder) QueryCtx(ctx context.Context, query string, args ...
 	return r.ISqlxDB.QueryCtx(ctx, query, args...)
 }
 
+// readsResultSpans reports whether q reads attributes of a query's result spans.
+func readsResultSpans(q string) bool {
+	return strings.Contains(q, "result_span_ids")
+}
+
 // take counts the recorded statements: all, those that list span ids and
-// those that read SearchResultTable, and forgets them.
+// those that read attributes of the result spans, and forgets them.
 func (r *statementRecorder) take() (all, ids, data int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -284,7 +289,7 @@ func (r *statementRecorder) take() (all, ids, data int) {
 		switch {
 		case strings.Contains(q, "groupArray(span_id)"):
 			ids++
-		case strings.Contains(q, "FROM "+clickhouse_transpiler.SearchResultTable):
+		case readsResultSpans(q):
 			data++
 		}
 	}
@@ -292,10 +297,10 @@ func (r *statementRecorder) take() (all, ids, data int) {
 	return all, ids, data
 }
 
-// A request lists its span ids once per complexity portion and reads them
-// once; without ids it reads nothing more. A query that selects every span
-// runs one statement and no complexity estimate.
-func TestAutocompleteListsIdsOncePerPortion(t *testing.T) {
+// A filtered request reads its result spans' attributes once per complexity
+// portion and lists no span ids. A query that selects every span runs one
+// statement and no complexity estimate.
+func TestAutocompleteReadsOncePerPortion(t *testing.T) {
 	s := openSearchStore(t, false, false)
 	s.traceID = spreadTraceID
 	s.seedStructural(t)
@@ -306,10 +311,10 @@ func TestAutocompleteListsIdsOncePerPortion(t *testing.T) {
 		portions                   int
 		wantAll, wantIds, wantData int
 	}{
-		{`{.a = "1"} >> {.b = "1"}`, 0, 3, 1, 1},
-		{`{.a = "1"} >> {.b = "1"}`, 3, 6, 3, 3},
-		{`{.c = "1"}`, 0, 2, 1, 0},
-		{`{.c = "1"}`, 2, 2, 2, 0},
+		{`{.a = "1"} >> {.b = "1"}`, 0, 2, 0, 1},
+		{`{.a = "1"} >> {.b = "1"}`, 3, 3, 0, 3},
+		{`{.c = "1"}`, 0, 2, 0, 1},
+		{`{.c = "1"}`, 2, 2, 0, 2},
 		{``, 0, 1, 0, 0},
 		{`{}`, 0, 1, 0, 0},
 	} {
@@ -377,8 +382,7 @@ func testAutocompletePortionsEqualTheWhole(t *testing.T, cluster bool) {
 					t.Errorf("%s %s limit %d in %d portions:\ngot:  %q\nwant: %q", kind, query, run.limit, run.portions, got, whole)
 				}
 				for _, q := range rec.takeStatements() {
-					portioned := strings.Contains(q, "groupArray(span_id)") ||
-						strings.Contains(q, "FROM "+clickhouse_transpiler.SearchResultTable)
+					portioned := strings.Contains(q, "groupArray(span_id)") || readsResultSpans(q)
 					if portioned && (!strings.Contains(q, "trace_id >= unhex(") || strings.Contains(q, "cityHash64(trace_id)")) {
 						t.Errorf("%s %s in %d portions: statement without a trace_id range:\n%.400s", kind, query, run.portions, q)
 					}
@@ -466,4 +470,44 @@ func TestAutocompleteDurationOnlyEqualsItsIdsPath(t *testing.T) {
 
 func TestAutocompleteDurationOnlyEqualsItsIdsPathOnCluster(t *testing.T) {
 	testAutocompleteDurationOnlyEqualsItsIdsPath(t, true)
+}
+
+// On a two-shard cluster, filtered tag keys and values equal the single-node
+// ones, and each request reads them in one statement run on each shard with no
+// span ids listed or shipped.
+func TestFilteredAutocompleteOnClusterMatchesSingleNode(t *testing.T) {
+	single := openSearchStore(t, false, false)
+	clust := openSearchStore(t, true, false)
+	for _, s := range []*searchStore{single, clust} {
+		s.traceID = spreadTraceID
+		s.seedStructural(t)
+	}
+	rec := &statementRecorder{ISqlxDB: clust.db}
+	clust.db = rec
+	queries := append(append(slices.Clone(plainAutocompletes), structuralSearches()...), portionedAutocompletes...)
+	for _, query := range queries {
+		for _, kind := range autocompleteKinds {
+			run := searchRun{limit: autocompleteLimit}
+			want := single.suggest(t, kind, query, run)
+			got := clust.suggest(t, kind, query, run)
+			if len(got) == 1 && strings.HasPrefix(got[0], "error: ") || !slices.Equal(got, want) {
+				t.Errorf("%s %s:\ncluster: %q\nsingle:  %q", kind, query, got, want)
+			}
+			var reads int
+			for _, q := range rec.takeStatements() {
+				if strings.Contains(q, "groupArray(span_id)") || strings.Contains(q, clickhouse_transpiler.SearchResultTable) {
+					t.Errorf("%s %s: lists span ids:\n%.400s", kind, query, q)
+				}
+				if readsResultSpans(q) {
+					reads++
+					if !strings.Contains(q, "cluster(") || strings.Contains(q, "GLOBAL") {
+						t.Errorf("%s %s: not run on each shard:\n%.400s", kind, query, q)
+					}
+				}
+			}
+			if reads != 1 {
+				t.Errorf("%s %s: %d result-span reads, want 1", kind, query, reads)
+			}
+		}
+	}
 }

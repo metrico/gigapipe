@@ -155,32 +155,31 @@ func TestReadonlyReaderMatchesAdminOverHTTPOnCluster(t *testing.T) {
 	assertSameResults(t, readerSuggestions(t, user, queries), readerSuggestions(t, admin, queries))
 }
 
-// A bare readonly=1 user fails structural autocomplete on the setting the
+// A bare readonly=1 user fails filtered autocomplete on the setting the
 // statement changes, and reads the rest as the admin does.
 func TestReadonlyReaderWithoutSettingFailsOnCluster(t *testing.T) {
 	admin := openSearchStore(t, true, false)
 	admin.seedStructural(t)
 	user := admin.asReader(t, "readonly = 1", false, false)
-	assertReadonlyError(t, readerSuggestions(t, user, readerStructural), "prefer_localhost_replica")
+	assertReadonlyError(t, readerSuggestions(t, user, slices.Concat(readerStructural, plainAutocompletes)), "prefer_localhost_replica")
 	searches := slices.Concat(readerStructural, plainSearches)
 	assertSameResults(t, readerSearches(t, user, searches), readerSearches(t, admin, searches))
-	suggestions := slices.Concat(plainAutocompletes, allSpansAutocompletes)
-	assertSameResults(t, readerSuggestions(t, user, suggestions), readerSuggestions(t, admin, suggestions))
+	assertSameResults(t, readerSuggestions(t, user, allSpansAutocompletes), readerSuggestions(t, admin, allSpansAutocompletes))
 }
 
 // With skip_unavailable_shards on the read tables, a user without that setting
-// fails structural reads and reads the rest as the admin does.
+// fails structural searches and filtered autocomplete, and reads the rest as the
+// admin does.
 func TestReadonlyReaderWithoutSkipFailsOnCluster(t *testing.T) {
 	admin := openSearchStore(t, true, false)
 	admin.seedStructural(t)
 	user := admin.asReader(t, readerSettings[0].settings, true, false)
 	assertReadonlyError(t, readerSearches(t, user, readerStructural), "skip_unavailable_shards")
-	assertReadonlyError(t, readerSuggestions(t, user, readerStructural), "skip_unavailable_shards")
+	assertReadonlyError(t, readerSuggestions(t, user, slices.Concat(readerStructural, plainAutocompletes)), "skip_unavailable_shards")
 	base := *admin
 	base.skipUnavailable = true
 	assertSameResults(t, readerSearches(t, user, plainSearches), readerSearches(t, &base, plainSearches))
-	suggestions := slices.Concat(plainAutocompletes, allSpansAutocompletes)
-	assertSameResults(t, readerSuggestions(t, user, suggestions), readerSuggestions(t, &base, suggestions))
+	assertSameResults(t, readerSuggestions(t, user, allSpansAutocompletes), readerSuggestions(t, &base, allSpansAutocompletes))
 }
 
 // probeCycles runs the unresolved-trace probe of a structural query as s's user.
