@@ -325,9 +325,9 @@ It makes ClickHouse return freed memory to the OS within about a second, so repe
 
 It matters most for 24h structural TraceQL queries (search including Grafana Traces Drilldown, metrics, `compare()`, autocomplete). Without it, plan more memory per node.
 
-The reader holds the IDs of a TraceQL metrics, `compare()` or filtered tag autocomplete request in memory (`readIds`): `24 + 8 x spans` bytes per trace, uncapped, for the whole request, or for each portion of a portioned autocomplete. `compare()` holds its baseline and selection tables at once. Reading and sending them allocates more on top.
+The reader holds the IDs of a TraceQL metrics or `compare()` request in memory (`readIds`): `24 + 8 x spans` bytes per trace, uncapped, for the whole request. `compare()` holds its baseline and selection tables at once. Reading and sending them allocates more on top.
 
-`max_result_rows` on the reader's ClickHouse user caps the IDs statement, and it counts traces, not span IDs. With `result_overflow_mode=throw` (the default) a request over the cap gets a 500. **Don't use `break`:** it truncates the IDs silently, so the request returns 200 with wrong results: wrong counts from `compare()` and metrics, missing suggestions from autocomplete.
+`max_result_rows` on the reader's ClickHouse user caps the IDs statement, and it counts traces, not span IDs. With `result_overflow_mode=throw` (the default) a request over the cap gets a 500. **Don't use `break`:** it truncates the IDs silently, so the request returns 200 with wrong results: wrong counts from `compare()` and metrics.
 
 ### ClickHouse access
 
@@ -342,7 +342,7 @@ Without a `<secret>` in `remote_servers`, shards run the query as that cluster's
 
 For a `readonly=1` user on a cluster:
 
-Structural TraceQL metrics, autocomplete and `compare()` fail with code 164 (`Cannot modify 'prefer_localhost_replica' setting in readonly mode`), and where the read tables skip unavailable shards, so do structural searches and every `compare()`. Other metrics need no setting on the user.
+Structural TraceQL metrics, filtered tag and value autocomplete and `compare()` fail with code 164 (`Cannot modify 'prefer_localhost_replica' setting in readonly mode`), and where the read tables skip unavailable shards, so do structural searches, filtered tag and value autocomplete and every `compare()`. Other metrics need no setting on the user.
 
 Without `prefer_localhost_replica=0`, a structural search that succeeds logs no [unresolved-trace warning](#depth-limit): the warning's probe changes that setting. Each refused probe prints the code 164 error to stdout and resets the reader's connection pool, at most once a minute.
 
