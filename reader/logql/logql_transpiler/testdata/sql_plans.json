@@ -113,59 +113,59 @@
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ instant": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "03ee4dc42ba518b94e18ffeda82820273c4898a9d839cabb665605325945032b"
+  "sql_sha256": "8ecbe3e2d01f9827cb557c641d725a665df97133822ff238b57edec9c575653f"
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ instant+7m": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "1185be14794e8a4e52843ef9fe500ab18d60f0c1df3bf59effe317bb43887174"
+  "sql_sha256": "d4266445896bb267bed7711658993a9420c32d7abdeb0119bd28e577e3834be8"
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ instant+7m/nom15s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "b9587857a5d66709e2d7e80f45b99490d2078848907991d3f9d5a41086f719d7"
+  "sql_sha256": "dbe57def722759124097c9e2e5d18ae7f8a72a474b8635712a9dcae10e60fba9"
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ instant/sc=12h": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "fa67a71a33642ddc83e010058d5e0c0c7d0c4e1650d4f8d0ff56450471e452f2"
+  "sql_sha256": "376df3cbf5006f594e541ed42d29b0be9f8c82722f7206e34d6e76b2940cc954"
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ range/300s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "2c25a9d920618673f1a4352b6eb0d175bf1c520f69fae8206247ec1264bfa1f2"
+  "sql_sha256": "1a3d8583bd2becfadfcc6614721a85b3b50fb177f2cf2afb0e87d8d76869f128"
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ range/300s+60": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "18d38c533b1e05e2a67e36c859e5e272b8360af3ea44754e8dc08cb3844b43d5"
+  "sql_sha256": "265941b1ce6c879a26d0549f9624c0bae6fcfffbd04f78a1c6cd2b6be529c7bc"
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ range/300s/nom15s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "e460b56c5c1c350d2a568234231b9a52f29f51a1ed4e886e2c6fad15b5ab4746"
+  "sql_sha256": "b549ef889c8bf43ffbbe094e334c86c1b5e5ec3dad276a06a85a0dd41c779e88"
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ range/300s/sc=12h": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "912231f4a93120164e1d4ba0c476b85c6a36ac97f749aabea6623cfb22584d19"
+  "sql_sha256": "49ff928f32dae5b83afb3557606693706332eafc6d726c95811f6f66283f593c"
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ range/3600s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "78b8d4de36f6b6eef9da62b3667c5e8df0a2012bcc035d58869b96bd657a4fd1"
+  "sql_sha256": "076eaab4febf157a9fd35bef15eaa44811e87cf574dee8ebefb8c7a3f9f8911f"
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ range/60s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "59936e7edf173a122aab6f5465a482e090e47d82588431ea72d4bb63f9d81736"
+  "sql_sha256": "2ebf2f8130d7483e6f19c73b6289fcfd790456c771bfd539695c1c915eddf24d"
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ range/60s+60/nom15s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "01870a6a18726a39697efaed081d086b7de0640f87681d414b0952b69ed4af34"
+  "sql_sha256": "a08784771cb189a76e96c0c508dae546dfe0b7e9d8535515732cf7c6f8630831"
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ range/60s/sc=0": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "a9460cc8aacfd4004fd37066be4972944d2c0f8577adcc47d9bb79a4b1bda5cd"
+  "sql_sha256": "3cf20d449194571c5fa9d97c7c365c445bc6897bb87c29358965e2610303b80b"
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ range/7200s+4020": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "51d43b8743fb26f5608eb867206e028dff95d17340657fb5b0817c4fa4070524"
+  "sql_sha256": "0369f2cb20bf0b4819e598cb8719db5c30b117a19b994e01793136cdde17f0bf"
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ range/900s+720": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "1990a25d9fb275063bcbaef12fc232af6275282e0ee0f3319b247dd20b4e38ea"
+  "sql_sha256": "de4d0a6eb5d2bd2e35340085e36423ddf581072904b7208fe0310d8e8b18f76b"
  },
  "count_over_time({job=\"a\"} |= \"\" [15m]) @ instant": {
   "root": "*logql_transpiler.GridPlanner",

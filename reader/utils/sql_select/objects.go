@@ -2,6 +2,8 @@ package sql_select
 
 import (
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 )
 
@@ -341,8 +343,22 @@ type FloatVal struct {
 	val float64
 }
 
+// String renders the shortest literal that reads back as the same Float64:
+// a decimal point or an exponent keeps ClickHouse from reading an integer.
 func (f *FloatVal) String(ctx *Ctx, options ...int) (string, error) {
-	return fmt.Sprintf("%f", f.val), nil
+	switch {
+	case math.IsNaN(f.val):
+		return "nan", nil
+	case math.IsInf(f.val, 1):
+		return "inf", nil
+	case math.IsInf(f.val, -1):
+		return "-inf", nil
+	}
+	res := strconv.FormatFloat(f.val, 'g', -1, 64)
+	if !strings.ContainsAny(res, ".e") {
+		res += ".0"
+	}
+	return res, nil
 }
 
 func NewFloatVal(f float64) SQLObject {
