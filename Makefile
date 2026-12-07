@@ -12,6 +12,10 @@ E2E_TESTS_REF ?= traceql-structural-ops
 # server (via compose interpolation) and the test runner see the same value.
 export QRYN_RULER_ENABLED ?= true
 
+# TraceQL ancestry rounds for e2e: exported so the gigapipe server (via compose
+# interpolation) and the TraceQL grid suite use the same limit.
+export GIGAPIPE_TRACEQL_ANCESTRY_ROUNDS ?= 3
+
 # Query heads with a parser fuzz target.
 heads := promql logql traceql prof
 
