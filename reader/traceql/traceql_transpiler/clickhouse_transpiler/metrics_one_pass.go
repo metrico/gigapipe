@@ -54,12 +54,9 @@ func (m *metricsSpansPlanner) onePass(ctx *shared.PlannerContext) (sql.ISelect, 
 			return nil, err
 		}
 		result := sql.NewWith(main, m.Prefix+"result_spans")
-		// The trace_id semi-join prunes by the primary key; the pair keeps the spans.
-		traces := sql.NewSelect().Select(sql.NewRawObject("trace_id")).From(sql.NewWithRef(result))
 		pairs := sql.NewSelect().Select(sql.NewRawObject("trace_id"), sql.NewRawObject("span_id")).
 			From(sql.NewWithRef(result))
 		return spans.With(result).
-			AndWhere(inSubquery(ctx, sql.NewRawObject("traces.trace_id"), traces)).
 			AndWhere(inSubquery(ctx, sql.NewRawObject("(traces.trace_id, traces.span_id)"), pairs)), nil
 	case m.OnePass.Filter == nil:
 		restrictOperand(ctx, spans)

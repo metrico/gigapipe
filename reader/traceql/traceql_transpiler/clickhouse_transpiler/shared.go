@@ -102,18 +102,15 @@ func restrictOperand(ctx *shared.PlannerContext, sel sql.ISelect) {
 }
 
 // narrowFilter keeps the rows of the spans in ctx.TracesOperandSpans, or is
-// nil when every span is a candidate: a semi-join on the trace, then on the span.
+// nil when every span is a candidate.
 func narrowFilter(ctx *shared.PlannerContext) sql.SQLCondition {
 	if ctx.TracesOperandSpans == nil {
 		return nil
 	}
-	traces := sql.NewSelect().Select(sql.NewRawObject("trace_id")).From(sql.NewWithRef(ctx.TracesOperandSpans))
 	spans := sql.NewSelect().
 		Select(sql.NewRawObject("trace_id"), sql.NewRawObject("span_id")).
 		From(sql.NewWithRef(ctx.TracesOperandSpans))
-	return sql.And(
-		inSubquery(ctx, sql.NewRawObject("trace_id"), traces),
-		inSubquery(ctx, sql.NewRawObject("(trace_id, span_id)"), spans))
+	return inSubquery(ctx, sql.NewRawObject("(trace_id, span_id)"), spans)
 }
 
 // rawCond is a condition written as SQL.

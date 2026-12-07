@@ -137,9 +137,6 @@ func TestOnePassMetricsAreTheResultSpans(t *testing.T) {
 			if !regexp.MustCompile(`\(traces\.trace_id, traces\.span_id\) IN \( SELECT trace_id, span_id FROM \w+result_spans\)`).MatchString(res) {
 				t.Errorf("metrics spans are not the result spans by (trace_id, span_id):\n%s", res)
 			}
-			if !regexp.MustCompile(`traces\.trace_id (GLOBAL )?IN \( SELECT trace_id FROM \w+result_spans\)`).MatchString(res) {
-				t.Errorf("metrics spans don't prune by trace_id:\n%s", res)
-			}
 		})
 	}
 }
