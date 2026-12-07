@@ -39,9 +39,6 @@ func TestSearchPlansStructuralOperators(t *testing.T) {
 	}
 }
 
-// unresolvedAnc is a jump row's ancestor pointer still being set.
-const unresolvedAnc = "anc != toFixedString('', 8)"
-
 func TestDefaultAncestryRoundsIs20(t *testing.T) {
 	if traceqlconfig.DefaultAncestryRounds != 20 {
 		t.Errorf("default ancestry rounds = %d, want 20", traceqlconfig.DefaultAncestryRounds)
