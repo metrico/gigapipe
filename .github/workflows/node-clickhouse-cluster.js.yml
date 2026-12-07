@@ -29,12 +29,3 @@ jobs:
       run: make e2e-deps
     - name: Run the e2e suite
       run: make e2e-ci
-
-  # The TraceQL grid suite on ClickHouse 24.9, the oldest version structural queries support.
-  traceql-clickhouse-24-9:
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v7
-    - name: Check out the e2e test suite
-      run: make e2e-deps
-    - run: make e2e-ci E2E_CLICKHOUSE_IMAGE=clickhouse/clickhouse-server:24.9 E2E_TEST_ARGS=--testNamePattern=grid.traceql

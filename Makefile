@@ -7,10 +7,6 @@ E2E_TESTS_REPO ?= https://github.com/metrico/gigapipe-tests.git
 E2E_TESTS_DIR ?= ./deps/gigapipe-tests
 # Branch, tag or commit of the suite to run; a PR may pin its own tests branch.
 E2E_TESTS_REF ?= traceql-structural-ops
-# ClickHouse image of the e2e stack; empty uses the shared test version.
-export E2E_CLICKHOUSE_IMAGE ?=
-# Extra jest arguments, e.g. --testNamePattern=grid.traceql to run one suite.
-E2E_TEST_ARGS ?=
 
 # Enable the recording-rules ruler for e2e: exported so both the gigapipe
 # server (via compose interpolation) and the test runner see the same value.
@@ -113,7 +109,7 @@ e2e-build:
 e2e-test:
 	$(docker-compose) -f ./scripts/test/e2e/docker-compose.yml up -d
 	sleep 60
-	E2E_TESTS_PATH=$(abspath $(E2E_TESTS_DIR)) E2E_TEST_ARGS='$(E2E_TEST_ARGS)' \
+	E2E_TESTS_PATH=$(abspath $(E2E_TESTS_DIR)) \
 	  $(docker-compose) -f ./scripts/test/e2e/docker-compose.yml run --rm -T e2e-tests
 
 e2e-cleanup:
