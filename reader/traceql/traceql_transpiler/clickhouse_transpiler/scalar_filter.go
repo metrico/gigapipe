@@ -1,7 +1,6 @@
 package clickhouse_transpiler
 
 import (
-	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -10,12 +9,6 @@ import (
 	"github.com/metrico/qryn/v5/reader/logql/logql_transpiler/shared"
 	traceql_ir "github.com/metrico/qryn/v5/reader/traceql/traceql_ir"
 	sql "github.com/metrico/qryn/v5/reader/utils/sql_select"
-)
-
-// The error texts hold a literal "%v".
-var (
-	errScalarFilterLHS = errors.New("scalar filter lhs of type (%v) not yet supported")
-	errScalarFilterRHS = errors.New("scalar filter rhs of type (%v) not yet supported")
 )
 
 // The types of a spanset attribute's value; a duration is in nanoseconds.
@@ -50,11 +43,11 @@ func newScalarFilterStage(f *traceql_ir.ScalarFilter) (*scalarFilterStage, error
 	}
 	agg, ok := f.LHS.(*traceql_ir.Aggregate)
 	if !ok {
-		return nil, errScalarFilterLHS
+		return nil, fmt.Errorf("scalar filters need one aggregate such as count() on the left, not %s: %s", f.LHS, f)
 	}
 	lit, ok := f.RHS.(*traceql_ir.Static)
 	if !ok {
-		return nil, errScalarFilterRHS
+		return nil, fmt.Errorf("scalar filters need a number or duration on the right, not %s: %s", f.RHS, f)
 	}
 	value, err := staticValue(lit)
 	if err != nil {

@@ -52,7 +52,7 @@ func TestCheckGroupBy(t *testing.T) {
 		`{} | by("x")`:            `grouping field expressions must reference the span: by("x")`,
 		`{} | by(foo)`:            "grouping field expressions must reference the span: by(foo)",
 		`{} | by(.a + "x")`:       `illegal operation for the given types: .a + "x"`,
-		`{} | by(status > 1)`:     "binary operations must operate on the same type: status > 1",
+		`{} | by(status > 1)`:     "binary operations must operate on the same type: status > 1 (status compares with = or != against error, ok, unset)",
 		`{} | by(duration = nil)`: "duration=nil is not valid because intrinsics cannot be nil",
 	} {
 		err := CheckGroupBy(mustParse(t, query).Pipeline.Elements[1].(*GroupBy))

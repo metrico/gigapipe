@@ -156,6 +156,10 @@ func (c *fieldSQL) boolean(e traceql_ir.FieldExpr) (string, error) {
 		}
 		return fmt.Sprintf("isNull(%s)", v), nil
 	}
+	if domainOf(e) == domainNumber {
+		// Arithmetic of attributes passes the checks but is never a boolean.
+		return "CAST(NULL, 'Nullable(UInt8)')", nil
+	}
 	return "", fmt.Errorf("expected a boolean: %s", e)
 }
 
@@ -195,6 +199,10 @@ func (c *fieldSQL) number(e traceql_ir.FieldExpr) (number, error) {
 		if traceql_ir.IsArithmetic(e.Op) {
 			return c.arithmetic(e)
 		}
+	}
+	if domainOf(e) == domainBool {
+		// A negated attribute passes the checks but is never a number.
+		return number{val: "CAST(NULL, 'Nullable(Float64)')", isInt: "0"}, nil
 	}
 	return number{}, fmt.Errorf("expected a number: %s", e)
 }
@@ -249,13 +257,18 @@ func (c *fieldSQL) text(e traceql_ir.FieldExpr) (string, error) {
 	return "", fmt.Errorf("expected a string: %s", e)
 }
 
-// comparison compiles `l op r` to a UInt8, false when either side is nil.
+// comparison compiles `l op r` to a UInt8, false when either side is nil or
+// the sides have different types.
 // Two attributes compare as numbers when both are numbers, as strings when
 // neither is, and are nil otherwise.
 func (c *fieldSQL) comparison(e *traceql_ir.BinaryOp) (string, error) {
-	d := domainOf(e.LHS)
+	d, rd := domainOf(e.LHS), domainOf(e.RHS)
+	if d != domainAny && rd != domainAny && d != rd {
+		// Values of different types are never equal or ordered.
+		return "0", nil
+	}
 	if d == domainAny {
-		d = domainOf(e.RHS)
+		d = rd
 	}
 	var (
 		cmp string

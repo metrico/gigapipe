@@ -14,7 +14,7 @@ func TestGroupingPlanErrors(t *testing.T) {
 		{`({.a = 1} | by(.b)) || {.c = 2}`, grouped},
 		{`{.c = 2} ~ ({.a = 1} | by(.b) | count() > 1)`, grouped},
 		{`{.a = 1} | by(1)`, "grouping field expressions must reference the span: by(1)"},
-		{`{.a = 1} | by(status = "x")`, `binary operations must operate on the same type: status = "x"`},
+		{`{.a = 1} | by(status = "x")`, `binary operations must operate on the same type: status = "x" (status compares with = or != against error, ok, unset)`},
 		{`{.a = 1} | by(span:id)`, "unsupported attribute span:id"},
 	} {
 		t.Run(c.query, func(t *testing.T) {

@@ -3,6 +3,7 @@ package traceql_ir
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -111,6 +112,24 @@ func arithmeticType(t FieldType) FieldType {
 	return t
 }
 
+// checkedType is the type the checks give e. It is TypeOf, except that an
+// operation whose operands are all attributes has the attribute's unknown
+// type: such an expression is valid, and a span where its value has the
+// wrong type doesn't match.
+func checkedType(e FieldExpr) FieldType {
+	switch e := e.(type) {
+	case *BinaryOp:
+		if IsArithmetic(e.Op) && checkedType(e.LHS) == TypeAttribute && checkedType(e.RHS) == TypeAttribute {
+			return TypeAttribute
+		}
+	case *UnaryOp:
+		if checkedType(e.Expr) == TypeAttribute {
+			return TypeAttribute
+		}
+	}
+	return TypeOf(e)
+}
+
 // ReferencesSpan reports whether e reads an attribute or an intrinsic.
 func ReferencesSpan(e FieldExpr) bool {
 	switch e := e.(type) {
@@ -132,7 +151,7 @@ func CheckFilter(e FieldExpr) error {
 	if err := checkField(e); err != nil {
 		return err
 	}
-	if t := TypeOf(e); t != TypeAttribute && t != TypeBool {
+	if t := checkedType(e); t != TypeAttribute && t != TypeBool {
 		return fmt.Errorf("span filter field expressions must resolve to a boolean: { %s }", e)
 	}
 	return nil
@@ -147,7 +166,7 @@ func CheckAggregate(a *Aggregate) error {
 	if err := checkField(a.Arg); err != nil {
 		return err
 	}
-	if t := TypeOf(a.Arg); t != TypeAttribute && !t.IsNumeric() {
+	if t := checkedType(a.Arg); t != TypeAttribute && !t.IsNumeric() {
 		return fmt.Errorf("aggregate field expressions must resolve to a number type: %s", a)
 	}
 	if !ReferencesSpan(a.Arg) {
@@ -172,7 +191,7 @@ func checkField(e FieldExpr) error {
 		if err := checkField(e.Expr); err != nil {
 			return err
 		}
-		t := TypeOf(e.Expr)
+		t := checkedType(e.Expr)
 		valid := t == TypeAttribute || (e.Op == "-" && t.IsNumeric()) || (e.Op == "!" && t == TypeBool)
 		if !valid {
 			return fmt.Errorf("illegal operation for the given type: %s", e)
@@ -200,12 +219,12 @@ func checkBinary(e *BinaryOp) error {
 	if err := checkField(e.RHS); err != nil {
 		return err
 	}
-	lt, rt := TypeOf(e.LHS), TypeOf(e.RHS)
+	lt, rt := checkedType(e.LHS), checkedType(e.RHS)
 	if !matchingTypes(lt, rt) {
-		return fmt.Errorf("binary operations must operate on the same type: %s", e)
+		return fmt.Errorf("binary operations must operate on the same type: %s%s", e, enumHint(e))
 	}
 	if !binaryTypeValid(e.Op, lt) || !binaryTypeValid(e.Op, rt) {
-		return fmt.Errorf("illegal operation for the given types: %s", e)
+		return fmt.Errorf("illegal operation for the given types: %s%s", e, enumHint(e))
 	}
 	for _, side := range [][2]FieldExpr{{e.LHS, e.RHS}, {e.RHS, e.LHS}} {
 		if s, ok := side[0].(*Static); ok && s.Kind == ValueIdent && !ReferencesSpan(side[1]) {
@@ -226,7 +245,11 @@ func checkBinary(e *BinaryOp) error {
 		}
 	}
 	for _, side := range [][2]FieldExpr{{e.LHS, e.RHS}, {e.RHS, e.LHS}} {
-		if keywords, ok := EnumKeywords[TypeOf(side[0])]; ok && !isKeyword(side[1], keywords) {
+		other, ok := side[1].(*Static)
+		if !ok || other.Kind != ValueIdent {
+			continue
+		}
+		if keywords, ok := EnumKeywords[TypeOf(side[0])]; ok && !isKeyword(other, keywords) {
 			return fmt.Errorf("%s compares only with = or != against %s: %s",
 				side[0], strings.Join(keywords, ", "), e)
 		}
@@ -245,6 +268,28 @@ func isKeyword(e FieldExpr, keywords []string) bool {
 		}
 	}
 	return false
+}
+
+// enumHint is how to write a comparison of status or kind that e gets wrong,
+// in parentheses after a space, or "" when e has no such comparison.
+func enumHint(e *BinaryOp) string {
+	for _, side := range [][2]FieldExpr{{e.LHS, e.RHS}, {e.RHS, e.LHS}} {
+		attr, ok := side[0].(*Attribute)
+		if !ok {
+			continue
+		}
+		keywords, ok := EnumKeywords[TypeOf(attr)]
+		if !ok {
+			continue
+		}
+		if lit, ok := side[1].(*Static); ok && lit.Kind == ValueString && (e.Op == "=" || e.Op == "!=") {
+			if text, err := lit.Unquote(); err == nil && slices.Contains(keywords, text) {
+				return fmt.Sprintf(" (use %s %s %s)", attr, e.Op, text)
+			}
+		}
+		return fmt.Sprintf(" (%s compares with = or != against %s)", attr, strings.Join(keywords, ", "))
+	}
+	return ""
 }
 
 // matchingTypes reports whether two operand types can meet: the same type,

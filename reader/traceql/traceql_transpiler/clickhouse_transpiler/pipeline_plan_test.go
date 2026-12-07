@@ -25,11 +25,11 @@ func TestScalarFilterLiterals(t *testing.T) {
 
 func TestScalarFilterErrors(t *testing.T) {
 	for _, c := range []struct{ query, err string }{
-		{`{} | 2 < count()`, "scalar filter lhs of type (%v) not yet supported"},
-		{`{} | sum(.a) + 1 > 0`, "scalar filter lhs of type (%v) not yet supported"},
-		{`{} | count() / (sum(.n) - sum(.n)) > 0`, "scalar filter lhs of type (%v) not yet supported"},
-		{`{} | count() > count()`, "scalar filter rhs of type (%v) not yet supported"},
-		{`{} | count() > 1 + 2`, "scalar filter rhs of type (%v) not yet supported"},
+		{`{} | 2 < count()`, "scalar filters need one aggregate such as count() on the left, not 2: 2 < count()"},
+		{`{} | sum(.a) + 1 > 0`, "scalar filters need one aggregate such as count() on the left, not (sum(.a) + 1): (sum(.a) + 1) > 0"},
+		{`{} | count() / (sum(.n) - sum(.n)) > 0`, "scalar filters need one aggregate such as count() on the left, not (count() / (sum(.n) - sum(.n))): (count() / (sum(.n) - sum(.n))) > 0"},
+		{`{} | count() > count()`, "scalar filters need a number or duration on the right, not count(): count() > count()"},
+		{`{} | count() > 1 + 2`, "scalar filters need a number or duration on the right, not (1 + 2): count() > (1 + 2)"},
 		{`{} | avg(status) > 1`, "aggregate field expressions must resolve to a number type: avg(status)"},
 		{`{} | sum(name) > 1`, "aggregate field expressions must resolve to a number type: sum(name)"},
 		{`{} | max(span:kind) > 1`, "aggregate field expressions must resolve to a number type: max(span:kind)"},

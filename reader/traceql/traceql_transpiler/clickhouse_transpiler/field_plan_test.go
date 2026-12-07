@@ -10,8 +10,8 @@ import (
 func TestFieldExpressionErrors(t *testing.T) {
 	for _, c := range []struct{ query, err string }{
 		{`{.a + 1}`, "span filter field expressions must resolve to a boolean: { .a + 1 }"},
-		{`{status = "error"}`, `binary operations must operate on the same type: status = "error"`},
-		{`{kind > server}`, "illegal operation for the given types: kind > server"},
+		{`{status = "error"}`, `binary operations must operate on the same type: status = "error" (use status = error)`},
+		{`{kind > server}`, "illegal operation for the given types: kind > server (kind compares with = or != against unspecified, internal, server, client, producer, consumer)"},
 		{`{.a = .b && span:id = "x"}`, "unsupported attribute span:id"},
 		{`{nestedSetLeft > .a}`, "unsupported attribute nestedSetLeft"},
 		{`{} | avg(.a > 1) > 1`, "aggregate field expressions must resolve to a number type: avg(.a > 1)"},
