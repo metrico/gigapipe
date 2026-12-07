@@ -14,5 +14,5 @@ type SelectValuesPlanner struct {
 }
 
 func (s *SelectValuesPlanner) Process(ctx *shared.PlannerContext) (sql.ISelect, error) {
-	return selectAttrs(ctx, s.Result, s.Prefix, "val", sql.Eq(sql.NewRawObject("key"), sql.NewStringVal(s.Key)))
+	return selectAttrs(ctx, s.Result, s.Prefix, "val", sql.Eq(sql.NewRawObject("traces_idx.key"), sql.NewStringVal(s.Key)))
 }

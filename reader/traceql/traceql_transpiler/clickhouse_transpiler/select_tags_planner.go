@@ -25,24 +25,18 @@ func selectAttrs(ctx *shared.PlannerContext, result shared.SQLRequestPlanner, pr
 	if err != nil {
 		return nil, err
 	}
-	dateFrom, dateTo := timerange.SpanDate("date", ctx.From, ctx.To)
+	dateFrom, dateTo := timerange.SpanDate("traces_idx.date", ctx.From, ctx.To)
 	tsFrom, tsTo := timerange.SpanStart("traces_idx.timestamp_ns", ctx.From.UnixNano(), ctx.To.UnixNano())
 	res := sql.NewSelect().
 		With(withResult, withIds).
-		Select(sql.NewSimpleCol(col, col)).
+		Select(sql.NewSimpleCol("traces_idx."+col, col)).
 		From(sql.NewSimpleCol(attrsTable(ctx), "traces_idx")).
-		AndWhere(
-			dateFrom, dateTo,
-			tsFrom,
-			tsTo,
-			inSubquery(ctx, sql.NewRawObject("traces_idx.trace_id"),
-				sql.NewSelect().Select(sql.NewRawObject("trace_id")).From(sql.NewWithRef(withIds))),
-			inSubquery(ctx, sql.NewRawObject("(traces_idx.trace_id, traces_idx.span_id)"), sql.NewWithRef(withIds))).
+		AndWhere(dateFrom, dateTo, tsFrom, tsTo).
 		AndWhere(where...).
 		GroupBy(sql.NewRawObject(col)).
 		OrderBy(sql.NewOrderBy(sql.NewRawObject(col), sql.ORDER_BY_DIRECTION_ASC))
 	if ctx.Limit > 0 {
 		res.Limit(sql.NewIntVal(ctx.Limit))
 	}
-	return res, nil
+	return keepResultSpans(ctx, res, withIds, "traces_idx"), nil
 }

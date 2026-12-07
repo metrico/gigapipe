@@ -70,7 +70,8 @@ func traceQLPlannerContext(ctx context.Context, conn *model.DataDatabasesMap,
 		CHDb:        conn.Session,
 		VersionInfo: versionInfo,
 
-		AncestryRounds: traceqlconfig.AncestryRounds(),
+		AncestryRounds:       traceqlconfig.AncestryRounds(),
+		AutocompleteMaxBytes: traceqlconfig.AutocompleteMaxBytes(),
 	}
 	tables.PopulateTableNames(planCtx, conn)
 	return planCtx, nil

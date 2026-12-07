@@ -77,12 +77,47 @@ func TestAutocompleteWithSelectorEstimatesComplexity(t *testing.T) {
 	}
 }
 
-func TestMergeSuggestions(t *testing.T) {
-	parts := [][]string{{"b", "d"}, {"a", "b"}, nil, {"c"}}
-	if got, want := mergeSuggestions(parts, 0), []string{"a", "b", "c", "d"}; !slices.Equal(got, want) {
-		t.Errorf("unlimited merge = %v, want %v", got, want)
+func collect(maxBytes int, values ...string) *suggestions {
+	s := newSuggestions(maxBytes)
+	for _, v := range values {
+		if !s.add(v) {
+			break
+		}
 	}
-	if got, want := mergeSuggestions(parts, 3), []string{"a", "b", "c"}; !slices.Equal(got, want) {
-		t.Errorf("merge up to 3 = %v, want %v", got, want)
+	return s
+}
+
+// Portions read the same values more than once; the response has each once, in order.
+func TestSuggestionsAreDistinctSortedAndLimited(t *testing.T) {
+	s := collect(0, "b", "d", "a", "b", "c")
+	if got, want := s.sorted(0), []string{"a", "b", "c", "d"}; !slices.Equal(got, want) {
+		t.Errorf("unlimited = %v, want %v", got, want)
+	}
+	if got, want := s.sorted(3), []string{"a", "b", "c"}; !slices.Equal(got, want) {
+		t.Errorf("up to 3 = %v, want %v", got, want)
+	}
+}
+
+// Reading stops at the first new value that doesn't fit, as later ones are not read.
+func TestSuggestionsStopAtMaxBytes(t *testing.T) {
+	s := collect(7, "aaa", "bb", "aaa", "cccc", "d")
+	if !s.full {
+		t.Error("not full after a value past the limit")
+	}
+	if got, want := s.sorted(0), []string{"aaa", "bb"}; !slices.Equal(got, want) {
+		t.Errorf("suggestions = %v, want %v", got, want)
+	}
+	if s.add("e") {
+		t.Error("a full response takes more values")
+	}
+}
+
+func TestSuggestionsFitExactlyMaxBytes(t *testing.T) {
+	s := collect(5, "aaa", "bb")
+	if s.full {
+		t.Error("full at exactly the limit")
+	}
+	if got, want := s.sorted(0), []string{"aaa", "bb"}; !slices.Equal(got, want) {
+		t.Errorf("suggestions = %v, want %v", got, want)
 	}
 }

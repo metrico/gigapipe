@@ -146,20 +146,21 @@ func (m *metricsSpansPlanner) Process(ctx *shared.PlannerContext) (sql.ISelect, 
 	if err != nil {
 		return nil, err
 	}
-	return keepResultSpans(ctx, metricsTracesRead(ctx).With(withResult, withIds), withIds), nil
+	return keepResultSpans(ctx, metricsTracesRead(ctx).With(withResult, withIds), withIds, "traces"), nil
 }
 
-// keepResultSpans keeps the rows of sel, a read of traces, whose span is in ids,
-// a WITH of (trace_id, span_id) rows. A semi join keeps each row once, as IN
-// does, without checking the primary key against every pair: that check costs
-// more than it saves once a query matches more than a few thousand spans.
-func keepResultSpans(ctx *shared.PlannerContext, sel sql.ISelect, ids *sql.With) sql.ISelect {
+// keepResultSpans keeps the rows of sel, a read of the table aliased table,
+// whose span is in ids, a WITH of (trace_id, span_id) rows. A semi join keeps
+// each row once, as IN does, without checking the primary key against every
+// pair: that check costs more than it saves once a query matches more than a
+// few thousand spans.
+func keepResultSpans(ctx *shared.PlannerContext, sel sql.ISelect, ids *sql.With, table string) sql.ISelect {
 	join := "left semi"
 	if ctx.IsCluster {
 		join = "global left semi"
 	}
 	return sel.AddJoin(sql.NewJoin(join, sql.NewCol(sql.NewWithRef(ids), "result"),
-		sameSpan("result.span_id", "traces.span_id")))
+		sameSpan("result.span_id", table+".span_id")))
 }
 
 // metricsTracesRead is the rows of the traces table that start in ctx's range,

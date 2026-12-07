@@ -108,7 +108,7 @@ func TestAutocompleteWithoutSelectorReadsEverySpan(t *testing.T) {
 }
 
 func TestAutocompleteJoinsResultSpansOnTraceAndSpan(t *testing.T) {
-	join := regexp.MustCompile(`\(traces_idx\.trace_id, traces_idx\.span_id\) IN \(_\d+result_span_ids\)`)
+	join := regexp.MustCompile(`left semi JOIN _\d+result_span_ids as result ON \(\(result\.trace_id\) == \(traces_idx\.trace_id\)\) and \(\(result\.span_id\) == \(traces_idx\.span_id\)\)`)
 	for _, query := range filteredQueries() {
 		for kind, plan := range autocompletePlans(t, query) {
 			t.Run(kind+" "+query, func(t *testing.T) {
@@ -145,7 +145,7 @@ func TestAutocompleteSuggestsDistinctSortedKeysAndValues(t *testing.T) {
 		t.Errorf("tags are not distinct keys in order:\n%s", tags)
 	}
 	values := renderPlan(t, plans["values"], testPlannerContext(3))
-	if !regexp.MustCompile(`GROUP BY val ORDER BY val asc +LIMIT 5`).MatchString(values) || !strings.Contains(values, "(key) == ('x')") {
+	if !regexp.MustCompile(`GROUP BY val ORDER BY val asc +LIMIT 5`).MatchString(values) || !strings.Contains(values, "(traces_idx.key) == ('x')") {
 		t.Errorf("values are not distinct values of x in order:\n%s", values)
 	}
 }

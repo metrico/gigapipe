@@ -35,6 +35,9 @@ type PlannerContext struct {
 	// AncestryRounds is the pointer-jumping rounds of TraceQL structural
 	// operators; 0 means the default.
 	AncestryRounds int
+	// AutocompleteMaxBytes caps the bytes of the tag names or values a TraceQL
+	// autocomplete request returns; 0 means no cap.
+	AutocompleteMaxBytes int
 
 	TimeSeriesGinTableName     string
 	TimeSeriesGinDistTableName string
