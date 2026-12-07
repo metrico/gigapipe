@@ -143,8 +143,8 @@ func TestEverySpanInstantCountHasNoBucket(t *testing.T) {
 	require.True(t, strings.HasSuffix(got, "GROUP BY by_0"), got)
 }
 
-// Any other pipeline keeps the grouped read.
-func TestSelectorsKeepTheGroupedRead(t *testing.T) {
+// Any other pipeline reads through the metrics spans.
+func TestSelectorsReadTheMetricsSpans(t *testing.T) {
 	for _, query := range []string{
 		`{.a = "1"} | rate()`,
 		`{} | {.a = "1"} | rate()`,
@@ -153,7 +153,6 @@ func TestSelectorsKeepTheGroupedRead(t *testing.T) {
 	} {
 		got := renderEverySpan(t, query, true).series
 		require.Contains(t, got, "metrics_spans", query)
-		require.Regexp(t, groupedByPair, got, query)
 	}
 }
 

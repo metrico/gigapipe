@@ -36,6 +36,5 @@ func (i *InitIndexPlanner) Process(ctx *shared.PlannerContext) (sql.ISelect, err
 			dateFrom, dateTo,
 			tsFrom,
 			tsTo,
-		)).GroupBy(sql.NewRawObject("trace_id"), sql.NewRawObject("span_id")).
-		OrderBy(sql.NewOrderBy(sql.NewRawObject("timestamp_ns"), sql.ORDER_BY_DIRECTION_DESC)), nil
+		)).GroupBy(sql.NewRawObject("trace_id"), sql.NewRawObject("span_id")), nil
 }

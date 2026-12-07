@@ -49,7 +49,7 @@ func metricsResult(t *testing.T, plan shared.SQLRequestPlanner) (structural bool
 		t.Fatalf("metrics plan is %T", plan)
 	}
 	if m.Spans.OnePass != nil {
-		return structural, m.Spans.OnePass.Result
+		return structural, nil
 	}
 	return structural, m.Spans.Result
 }
@@ -95,11 +95,12 @@ func TestMetricsSpansAreUncapped(t *testing.T) {
 func TestMetricsSpansJoinResultSpansOnTraceAndSpan(t *testing.T) {
 	for _, query := range searchQueries {
 		t.Run(query, func(t *testing.T) {
-			if q := mustParseQuery(t, query); !q.NeedsWholeTrace() {
-				t.Skip("TestOnePassMetricsAreTheResultSpans covers it")
+			plan := planMetrics(t, query)
+			if _, expr := metricsResult(t, plan); expr == nil {
+				t.Skip("the read filters its spans itself")
 			}
-			res := renderPlan(t, planMetrics(t, query), testPlannerContext(3))
-			if !regexp.MustCompile(`\(traces\.trace_id, traces\.span_id\) IN \(_\d+result_span_ids\)`).MatchString(res) {
+			res := renderPlan(t, plan, testPlannerContext(3))
+			if !regexp.MustCompile(`left semi JOIN _\d+result_span_ids as result ON \(\(result\.trace_id\) == \(traces\.trace_id\)\) and \(\(result\.span_id\) == \(traces\.span_id\)\)`).MatchString(res) {
 				t.Errorf("metrics spans are not the result spans by (trace_id, span_id):\n%s", res)
 			}
 		})
@@ -222,7 +223,7 @@ func TestCompareReadsBaselineAndSelectionSpans(t *testing.T) {
 	if got := describePlan(t, plain.Baseline.Result); got != ">>({.a},{.b})" {
 		t.Errorf("baseline plan %s", got)
 	}
-	if got := describePlan(t, plain.Selection.OnePass.Result); got != "{.c,.d}" {
+	if got := describePlan(t, plain.Selection.Result); got != "{.c,.d}" {
 		t.Errorf("selection plan %s", got)
 	}
 

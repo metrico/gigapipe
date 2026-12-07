@@ -17,7 +17,7 @@ func (m *MetricsPlan) EverySpan() bool {
 	if m.spans == nil || m.spans.OnePass == nil {
 		return false
 	}
-	return m.spans.OnePass.Result == nil && m.spans.OnePass.Filter == nil
+	return m.spans.OnePass.Filter == nil
 }
 
 // OverRows is a statement built by build over the traces rows, a copy of a span

@@ -57,12 +57,6 @@ func TestMetricsWithoutWholeTraceReadTracesOnce(t *testing.T) {
 						if got := len(tracesReads.FindAllString(stmt, -1)); got != 1 {
 							t.Errorf("%d traces reads, want 1:\n%s", got, stmt)
 						}
-						if strings.Contains(stmt, "result_span_ids") {
-							t.Errorf("reads an ids statement:\n%s", stmt)
-						}
-						if !strings.Contains(stmt, "GROUP BY traces.trace_id, traces.span_id") {
-							t.Errorf("read is not grouped by span:\n%s", stmt)
-						}
 						if !strings.Contains(stmt, "(traces.timestamp_ns) >") {
 							t.Errorf("read has no span start bound:\n%s", stmt)
 						}
@@ -112,9 +106,6 @@ func TestMetricsByLabelsReadTracesOnce(t *testing.T) {
 	if got := len(tracesReads.FindAllString(res, -1)); got != 1 {
 		t.Errorf("%d traces reads, want 1:\n%s", got, res)
 	}
-	if strings.Contains(res, "result_span_ids") {
-		t.Errorf("reads an ids statement:\n%s", res)
-	}
 }
 
 // A sample lands on the operand read, hashed by span.
@@ -124,18 +115,6 @@ func TestOnePassMetricsSampleTheirSelector(t *testing.T) {
 			res := renderPlan(t, planMetricsQuery(t, query+` | rate() with(sample=0.25)`).Metrics, testPlannerContext(3))
 			if got := strings.Count(res, "cityHash64(span_id) < 4611686018427387904"); got != 1 {
 				t.Errorf("%d samples, want 1:\n%s", got, res)
-			}
-		})
-	}
-}
-
-// A selector the read can't filter itself gives the read its spans.
-func TestOnePassMetricsAreTheResultSpans(t *testing.T) {
-	for _, query := range []string{`{.a = 1}`, `{.a = 1} | {.b = 2}`, `{duration > 1s}`} {
-		t.Run(query, func(t *testing.T) {
-			res := renderPlan(t, planMetrics(t, query), testPlannerContext(3))
-			if !regexp.MustCompile(`\(traces\.trace_id, traces\.span_id\) IN \( SELECT trace_id, span_id FROM \w+result_spans\)`).MatchString(res) {
-				t.Errorf("metrics spans are not the result spans by (trace_id, span_id):\n%s", res)
 			}
 		})
 	}
@@ -161,15 +140,14 @@ func TestLoneSelectorReadsEverySpan(t *testing.T) {
 func TestCompareSidesReadTracesOnceEach(t *testing.T) {
 	for _, tc := range []struct {
 		query string
-		ids   bool
 		reads int // reads of the traces table; 0 leaves them unchecked
 	}{
-		{`{} | compare({})`, false, 1},
-		{`{} | compare({.c = 3})`, false, 2},
-		{`{.a = 1} | compare({.c = 3})`, false, 2},
-		{`{.a = 1} | select(.x) | compare({duration > 1s})`, false, 2},
-		{`({.a = 1} >> {.b = 2}) | compare({})`, true, 0},
-		{`({.a = 1} >> {.b = 2}) | compare({.c = 3})`, true, 0},
+		{`{} | compare({})`, 1},
+		{`{} | compare({.c = 3})`, 2},
+		{`{.a = 1} | compare({.c = 3})`, 2},
+		{`{.a = 1} | select(.x) | compare({duration > 1s})`, 2},
+		{`({.a = 1} >> {.b = 2}) | compare({})`, 0},
+		{`({.a = 1} >> {.b = 2}) | compare({.c = 3})`, 0},
 	} {
 		for _, cluster := range []bool{false, true} {
 			t.Run(tc.query, func(t *testing.T) {
@@ -184,9 +162,6 @@ func TestCompareSidesReadTracesOnceEach(t *testing.T) {
 				ctx := testPlannerContext(3)
 				ctx.IsCluster = cluster
 				res := renderPlan(t, plan.Metrics, ctx)
-				if got := strings.Contains(res, "result_span_ids"); got != tc.ids {
-					t.Errorf("ids statement = %v, want %v:\n%s", got, tc.ids, res)
-				}
 				if got := len(tracesReads.FindAllString(res, -1)); tc.reads > 0 && got != tc.reads {
 					t.Errorf("%d traces reads, want %d:\n%s", got, tc.reads, res)
 				}
