@@ -18,3 +18,12 @@ func TestByLabelIsEscaped(t *testing.T) {
 		t.Fatalf("want %s in:\n%s", want, got)
 	}
 }
+
+func render(t *testing.T, q sql.ISelect) string {
+	t.Helper()
+	res, err := q.String(sql.DefaultCtx())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}

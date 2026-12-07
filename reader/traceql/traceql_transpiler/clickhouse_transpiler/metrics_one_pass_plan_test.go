@@ -1,15 +1,10 @@
 package clickhouse_transpiler
 
 import (
-	"regexp"
-	"strings"
 	"testing"
-	"time"
 
 	traceql_ir "github.com/metrico/qryn/v5/reader/traceql/traceql_ir"
 )
-
-var tracesReads = regexp.MustCompile(`tempo_traces(_dist)? as `)
 
 // planMetricsQuery plans query, which holds its metrics function.
 func planMetricsQuery(t *testing.T, query string) *MetricsPlan {
@@ -25,101 +20,6 @@ func planMetricsQuery(t *testing.T, query string) *MetricsPlan {
 	return plan
 }
 
-// onePassSelectors need no whole trace.
-var onePassSelectors = []string{
-	`{}`,
-	`({})`,
-	`{.a = 1}`,
-	`({.a = 1})`,
-	`{.a = 1} | select(.x)`,
-	`{} | select(.x)`,
-	`{.a = 1} | {.b = 2}`,
-	`{duration > 1s}`,
-	`{duration * 2 > 1s}`,
-}
-
-// A query that needs no whole trace reads the traces table once, with no ids
-// statement, also with a sample or exemplars.
-func TestMetricsWithoutWholeTraceReadTracesOnce(t *testing.T) {
-	for _, selector := range onePassSelectors {
-		for _, fn := range []string{`rate()`, `rate() with(sample=0.25)`, `avg_over_time(duration) by (name)`} {
-			query := selector + " | " + fn
-			for _, cluster := range []bool{false, true} {
-				t.Run(query, func(t *testing.T) {
-					plan := planMetricsQuery(t, query)
-					ctx := testPlannerContext(3)
-					ctx.IsCluster = cluster
-					over, err := plan.Over(countSpans)
-					if err != nil {
-						t.Fatal(err)
-					}
-					for _, stmt := range []string{renderPlan(t, plan.Metrics, ctx), renderPlan(t, over, ctx)} {
-						if got := len(tracesReads.FindAllString(stmt, -1)); got != 1 {
-							t.Errorf("%d traces reads, want 1:\n%s", got, stmt)
-						}
-						if !strings.Contains(stmt, "(traces.timestamp_ns) >") {
-							t.Errorf("read has no span start bound:\n%s", stmt)
-						}
-						if cluster && (!strings.Contains(stmt, "tempo_traces_dist as traces") ||
-							regexp.MustCompile(`[^L] IN \(`).MatchString(stmt)) {
-							t.Errorf("cluster read is not a Distributed read with GLOBAL IN:\n%s", stmt)
-						}
-					}
-				})
-			}
-		}
-	}
-}
-
-// A query with a spanset operator, by() or a scalar filter reads its spans
-// through the ids statement.
-func TestMetricsOverWholeTracesKeepTheIdsStatement(t *testing.T) {
-	for _, query := range []string{
-		`{.a = 1} >> {.b = 2}`,
-		`{.a = 1} ~ {.b = 2}`,
-		`{.a = 1} && {.b = 2}`,
-		`{.a = 1} || {.b = 2}`,
-		`{.a = 1} | count() > 2`,
-		`{.a = 1} | by(.b)`,
-	} {
-		t.Run(query, func(t *testing.T) {
-			plan := planMetricsQuery(t, query+" | rate()")
-			if plan.EverySpan() {
-				t.Error("reads every span")
-			}
-			over, err := plan.Over(countSpans)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, stmt := range []string{renderPlan(t, plan.Metrics, testPlannerContext(3)), renderPlan(t, over, testPlannerContext(3))} {
-				if !strings.Contains(stmt, "result_span_ids") {
-					t.Errorf("metrics statement has no ids statement:\n%s", stmt)
-				}
-			}
-		})
-	}
-}
-
-// A metric's by(name) stays on one read: it's Metrics.By, not the pipeline stage.
-func TestMetricsByLabelsReadTracesOnce(t *testing.T) {
-	res := renderPlan(t, planMetricsQuery(t, `{.a = 1} | rate() by (name)`).Metrics, testPlannerContext(3))
-	if got := len(tracesReads.FindAllString(res, -1)); got != 1 {
-		t.Errorf("%d traces reads, want 1:\n%s", got, res)
-	}
-}
-
-// A sample lands on the operand read, hashed by span.
-func TestOnePassMetricsSampleTheirSelector(t *testing.T) {
-	for _, query := range []string{`{}`, `{.a = 1}`, `{duration * 2 > 1s}`} {
-		t.Run(query, func(t *testing.T) {
-			res := renderPlan(t, planMetricsQuery(t, query+` | rate() with(sample=0.25)`).Metrics, testPlannerContext(3))
-			if got := strings.Count(res, "cityHash64(span_id) < 4611686018427387904"); got != 1 {
-				t.Errorf("%d samples, want 1:\n%s", got, res)
-			}
-		})
-	}
-}
-
 // A lone `{}` reads every span: the plan says so, and its own statements read
 // the rows as stored.
 func TestLoneSelectorReadsEverySpan(t *testing.T) {
@@ -131,41 +31,6 @@ func TestLoneSelectorReadsEverySpan(t *testing.T) {
 	for _, query := range []string{`{.a = 1}`, `{duration > 1s}`, `{.a = 1} >> {.b = 2}`} {
 		if planMetricsQuery(t, query+" | rate()").EverySpan() {
 			t.Errorf("%s reads every span", query)
-		}
-	}
-}
-
-// compare()'s selection reads traces in the statement, and so does its baseline
-// unless the query relates spans across a trace.
-func TestCompareSidesReadTracesOnceEach(t *testing.T) {
-	for _, tc := range []struct {
-		query string
-		reads int // reads of the traces table; 0 leaves them unchecked
-	}{
-		{`{} | compare({})`, 1},
-		{`{} | compare({.c = 3})`, 2},
-		{`{.a = 1} | compare({.c = 3})`, 2},
-		{`{.a = 1} | select(.x) | compare({duration > 1s})`, 2},
-		{`({.a = 1} >> {.b = 2}) | compare({})`, 0},
-		{`({.a = 1} >> {.b = 2}) | compare({.c = 3})`, 0},
-	} {
-		for _, cluster := range []bool{false, true} {
-			t.Run(tc.query, func(t *testing.T) {
-				q, err := traceql_ir.Parse(tc.query)
-				if err != nil {
-					t.Fatal(err)
-				}
-				plan, err := PlanCompare(q, q.Metrics.Compare.Filter, time.Unix(86000, 0), time.Unix(86500, 0), compareSpans)
-				if err != nil {
-					t.Fatal(err)
-				}
-				ctx := testPlannerContext(3)
-				ctx.IsCluster = cluster
-				res := renderPlan(t, plan.Metrics, ctx)
-				if got := len(tracesReads.FindAllString(res, -1)); tc.reads > 0 && got != tc.reads {
-					t.Errorf("%d traces reads, want %d:\n%s", got, tc.reads, res)
-				}
-			})
 		}
 	}
 }

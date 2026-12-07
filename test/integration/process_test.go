@@ -114,10 +114,18 @@ func runGigapipe(t *testing.T, env []string, timeout time.Duration) string {
 // the test.
 func startGigapipe(t *testing.T, env []string) string {
 	t.Helper()
+	base, _ := startGigapipeWithOutput(t, env)
+	return base
+}
+
+// startGigapipeWithOutput is startGigapipe that also returns the process's
+// output, which keeps growing while it runs.
+func startGigapipeWithOutput(t *testing.T, env []string) (string, *syncBuffer) {
+	t.Helper()
 	for attempt := 1; ; attempt++ {
-		base, inUse := tryStartGigapipe(t, env)
+		base, output, inUse := tryStartGigapipe(t, env)
 		if !inUse {
-			return base
+			return base, output
 		}
 		if attempt == 3 {
 			t.Fatal("gigapipe could not bind a free port in 3 attempts")
@@ -127,7 +135,7 @@ func startGigapipe(t *testing.T, env []string) string {
 
 // tryStartGigapipe starts gigapipe once. It returns inUse when gigapipe
 // exited because its port was taken.
-func tryStartGigapipe(t *testing.T, env []string) (base string, inUse bool) {
+func tryStartGigapipe(t *testing.T, env []string) (base string, output *syncBuffer, inUse bool) {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -136,11 +144,11 @@ func tryStartGigapipe(t *testing.T, env []string) (base string, inUse bool) {
 	port := l.Addr().(*net.TCPAddr).Port
 	l.Close()
 
-	var output syncBuffer
+	output = &syncBuffer{}
 	cmd := exec.Command(gigapipeBinary(t))
 	cmd.Env = append(env, "PORT="+strconv.Itoa(port))
-	cmd.Stdout = &output
-	cmd.Stderr = &output
+	cmd.Stdout = output
+	cmd.Stderr = output
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +168,7 @@ func tryStartGigapipe(t *testing.T, env []string) (base string, inUse bool) {
 		select {
 		case <-exited:
 			if strings.Contains(output.String(), "address already in use") {
-				return "", true
+				return "", nil, true
 			}
 			t.Fatalf("gigapipe on port %d exited during startup; output:\n%s", port, output.String())
 		default:
@@ -175,7 +183,7 @@ func tryStartGigapipe(t *testing.T, env []string) (base string, inUse bool) {
 						t.Logf("gigapipe output:\n%s", output.String())
 					}
 				})
-				return base, false
+				return base, output, false
 			}
 		}
 		if time.Now().After(deadline) {

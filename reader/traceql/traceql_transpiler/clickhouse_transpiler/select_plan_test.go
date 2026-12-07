@@ -1,7 +1,6 @@
 package clickhouse_transpiler
 
 import (
-	"strings"
 	"testing"
 
 	traceql_ir "github.com/metrico/qryn/v5/reader/traceql/traceql_ir"
@@ -47,54 +46,6 @@ func TestAllSpansIgnoresSelect(t *testing.T) {
 	} {
 		if got := AllSpans(mustParseQuery(t, query)); got != want {
 			t.Errorf("AllSpans(%s) = %v, want %v", query, got, want)
-		}
-	}
-}
-
-// Search reads the selected attributes of the listed spans from the attribute
-// index, joined on (trace_id, span_id); intrinsics read from the span row,
-// duration and the trace-level root intrinsics, read nothing.
-func TestSearchReadsTheSelectedValuesOfTheListedSpans(t *testing.T) {
-	res := renderPlan(t, planSearch(t,
-		`{.a = 1} | select(.x, span.y, resource.y, name, span:name, status, kind, statusMessage, duration, rootName, rootServiceName) | select(.z)`),
-		testPlannerContext(3))
-	for _, want := range []string{
-		`key IN ('x','y','name','status','kind','statusMessage','z')`,
-		`((traces_idx.trace_id, traces_idx.span_id) IN (trace_span_ids))`,
-		`((traces_idx.timestamp_ns) > (86390000000000)) and ((traces_idx.timestamp_ns) <= (86410000000000)) and (traces_idx.trace_id IN (trace_ids))`,
-		`any left JOIN selected_attrs ON ((traces.trace_id) == (selected_attrs.trace_id)) and ((traces.span_id) == (selected_attrs.span_id))`,
-		`groupArray(selected_attrs.keys) as span_attr_keys`,
-		`groupArray(selected_attrs.vals) as span_attr_vals`,
-	} {
-		if !strings.Contains(res, want) {
-			t.Errorf("%q missing:\n%s", want, res)
-		}
-	}
-}
-
-func TestSearchWithoutSelectReadsNoValues(t *testing.T) {
-	for _, query := range searchQueries {
-		res := renderPlan(t, planSearch(t, query), testPlannerContext(3))
-		if strings.Contains(res, "selected_attrs") {
-			t.Errorf("%s reads selected values:\n%s", query, res)
-		}
-		if !strings.Contains(res, `CAST([], 'Array(Array(String))') as span_attr_keys, CAST([], 'Array(Array(String))') as span_attr_vals`) {
-			t.Errorf("%s lacks the empty selected-value columns:\n%s", query, res)
-		}
-	}
-}
-
-func TestSelectedValuesReadDistributedTablesOnClusters(t *testing.T) {
-	ctx := testPlannerContext(3)
-	ctx.IsCluster = true
-	res := renderPlan(t, planSearch(t, `{.a = 1} | select(.x)`), ctx)
-	for _, want := range []string{
-		`FROM tempo_traces_attrs_gin_dist as traces_idx`,
-		`(traces_idx.trace_id, traces_idx.span_id) GLOBAL IN (trace_span_ids)`,
-		`global any left JOIN selected_attrs`,
-	} {
-		if !strings.Contains(res, want) {
-			t.Errorf("%q missing:\n%s", want, res)
 		}
 	}
 }

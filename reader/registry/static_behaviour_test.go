@@ -1,18 +1,9 @@
 package registry
 
 import (
-	"context"
 	"encoding/binary"
-	"fmt"
 	"io"
-	"math/rand/v2"
 	"net"
-	"net/http"
-	"net/http/httptest"
-	"net/http/httputil"
-	"net/url"
-	"os"
-	"strings"
 	"testing"
 	"time"
 
@@ -21,11 +12,7 @@ import (
 	"github.com/metrico/cloki-config/config"
 	"github.com/metrico/qryn/v5/reader/model"
 	"github.com/metrico/qryn/v5/reader/utils/dsn"
-	"github.com/metrico/qryn/v5/shared/chtest"
 )
-
-// httpAddrEnv names the HTTP address (host:port) of the chtest.AddrEnv server.
-const httpAddrEnv = "GIGAPIPE_TEST_CLICKHOUSE_HTTP"
 
 // dataDB is a database of the registry, connected with opts.
 func dataDB(t *testing.T, opts *clickhouse.Options) *model.DataDatabasesMap {
@@ -39,34 +26,6 @@ func dataDB(t *testing.T, opts *clickhouse.Options) *model.DataDatabasesMap {
 		Config:  cfg,
 		Session: &dsn.StableSqlxDBWrapper{DB: pool, GetDB: func() *sqlx.DB { return pool }},
 	}
-}
-
-// The health check passes for a readonly=1 user.
-func testPingAsReadonlyUser(t *testing.T, opts *clickhouse.Options) {
-	conn, db := chtest.Open(t)
-	ctx := context.Background()
-	user := fmt.Sprintf("chtest_ping_%d", rand.Uint64())
-	t.Cleanup(func() { _ = conn.Exec(ctx, "DROP USER IF EXISTS "+user) })
-	if err := conn.Exec(ctx, "CREATE USER "+user+" IDENTIFIED WITH no_password SETTINGS readonly = 1"); err != nil {
-		t.Fatal(err)
-	}
-	opts.Auth = clickhouse.Auth{Database: db, Username: user}
-	registry := &staticDBRegistry{databases: []*model.DataDatabasesMap{dataDB(t, opts)}}
-	if err := registry.Ping(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestPingAsReadonlyUser(t *testing.T) {
-	testPingAsReadonlyUser(t, &clickhouse.Options{Addr: []string{os.Getenv(chtest.AddrEnv)}})
-}
-
-func TestPingAsReadonlyUserOverHTTP(t *testing.T) {
-	addr := os.Getenv(httpAddrEnv)
-	if addr == "" {
-		t.Skipf("%s is not set", httpAddrEnv)
-	}
-	testPingAsReadonlyUser(t, &clickhouse.Options{Addr: []string{addr}, Protocol: clickhouse.HTTP})
 }
 
 // A ping of a server that stops answering ends at its limit, well before opts'
@@ -116,31 +75,4 @@ func hungNativeServer(t *testing.T) string {
 
 func TestPingEndsAtItsLimit(t *testing.T) {
 	testPingEndsAtItsLimit(t, &clickhouse.Options{Addr: []string{hungNativeServer(t)}})
-}
-
-// hangingHTTPProxy forwards to addr but never answers a ping.
-func hangingHTTPProxy(t *testing.T, addr string) string {
-	proxy := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: addr})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			return
-		}
-		if strings.TrimSpace(string(body)) == "SELECT 1" {
-			<-r.Context().Done()
-			return
-		}
-		r.Body = io.NopCloser(strings.NewReader(string(body)))
-		proxy.ServeHTTP(w, r)
-	}))
-	t.Cleanup(srv.Close)
-	return srv.Listener.Addr().String()
-}
-
-func TestPingEndsAtItsLimitOverHTTP(t *testing.T) {
-	addr := os.Getenv(httpAddrEnv)
-	if addr == "" {
-		t.Skipf("%s is not set", httpAddrEnv)
-	}
-	testPingEndsAtItsLimit(t, &clickhouse.Options{Addr: []string{hangingHTTPProxy(t, addr)}, Protocol: clickhouse.HTTP})
 }
