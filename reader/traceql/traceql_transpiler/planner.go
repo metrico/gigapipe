@@ -50,7 +50,7 @@ func PlanTagsV2(script *traceql_parser.TraceQLScript) (shared.GenericTraceReques
 
 func PlanValuesV2(script *traceql_parser.TraceQLScript, key string) (shared.GenericTraceRequestProcessor[string], error) {
 	if script == nil {
-		return &allTagsV2RequestProcessor{}, nil
+		return &allValuesV2RequestProcessor{key: key}, nil
 	}
 	res, err := clickhouse_transpiler.PlanValuesV2(script, key)
 	if err != nil {
@@ -65,7 +65,7 @@ func PlanValuesV2(script *traceql_parser.TraceQLScript, key string) (shared.Gene
 	return &TraceQLComplexityEvaluator[string]{
 		initSqlPlanner:            res,
 		simpleRequestProcessor:    &SimpleTagsV2RequestProcessor{},
-		complexRequestProcessor:   &ComplexValuesV2RequestProcessor{},
+		complexRequestProcessor:   &ComplexValuesV2RequestProcessor{allValuesV2RequestProcessor: allValuesV2RequestProcessor{key: key}},
 		evaluateComplexityPlanner: complexityPlanner,
 	}, nil
 }
