@@ -1,13 +1,12 @@
 # Asks contributors who have not starred the repo to consider it, on every
-# issue, pull request or discussion they open until they star it.
-# Maintainers, collaborators and bots are skipped. It never
-# checks out or runs contributor code, so pull_request_target is safe here.
+# issue or discussion they open until they star it.
+# Maintainers, collaborators and bots are skipped. Pull requests get the
+# ask from .github/PULL_REQUEST_TEMPLATE.md instead: GitHub blocks
+# pull_request_target on public repositories by default.
 name: Star reminder
 
 on:
   issues:
-    types: [opened]
-  pull_request_target:
     types: [opened]
   discussion:
     types: [created]
@@ -15,7 +14,6 @@ on:
 permissions:
   contents: read
   issues: write
-  pull-requests: write
   discussions: write
 
 jobs:
@@ -25,10 +23,10 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       REPO: ${{ github.repository }}
       EVENT: ${{ github.event_name }}
-      AUTHOR: ${{ github.event.issue.user.login || github.event.pull_request.user.login || github.event.discussion.user.login }}
-      AUTHOR_TYPE: ${{ github.event.issue.user.type || github.event.pull_request.user.type || github.event.discussion.user.type }}
-      ASSOCIATION: ${{ github.event.issue.author_association || github.event.pull_request.author_association || github.event.discussion.author_association }}
-      NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+      AUTHOR: ${{ github.event.issue.user.login || github.event.discussion.user.login }}
+      AUTHOR_TYPE: ${{ github.event.issue.user.type || github.event.discussion.user.type }}
+      ASSOCIATION: ${{ github.event.issue.author_association || github.event.discussion.author_association }}
+      NUMBER: ${{ github.event.issue.number }}
       DISCUSSION_ID: ${{ github.event.discussion.node_id }}
     steps:
       - name: Ask for a star
