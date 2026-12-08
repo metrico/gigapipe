@@ -35,6 +35,13 @@ func TestCheckFilter(t *testing.T) {
 		`{.a * .b}`:                     "",
 		`{!.a = 1}`:                     "",
 		`{!.a = true}`:                  "",
+		`{!!.a}`:                        "",
+		`{-(!.a)}`:                      "",
+		`{!.a + .b}`:                    "",
+		`{.a + !.b = .c}`:               "",
+		`{!.a > .b}`:                    "",
+		`{!.a + 1 = 2}`:                 "",
+		`{!.a + 1}`:                     "span filter field expressions must resolve to a boolean: { (!.a) + 1 }",
 		`{foo = "x"}`:                   "unknown identifier: foo",
 		`{foo = bar}`:                   "unknown identifier: foo",
 		`{name = foo}`:                  "",
@@ -61,6 +68,9 @@ func TestCheckFilter(t *testing.T) {
 		`{status > error}`:              "illegal operation for the given types: status > error (status compares with = or != against error, ok, unset)",
 		`{status = foo}`:                "status compares only with = or != against error, ok, unset: status = foo",
 		`{kind = error}`:                "kind compares only with = or != against unspecified, internal, server, client, producer, consumer: kind = error",
+		`{span:status = error}`:         "",
+		`{span:kind != server}`:         "",
+		`{span:status = "error"}`:       `binary operations must operate on the same type: span:status = "error" (use span:status = error)`,
 		`{status = .a}`:                 "",
 		`{kind != span.x}`:              "",
 		`{error = status}`:              "",
@@ -87,6 +97,7 @@ func TestCheckAggregate(t *testing.T) {
 		`{} | max(spanN) > 1`:        "",
 		`{} | count() > 1`:           "",
 		`{} | avg(!.a) > 1`:          "",
+		`{} | avg(!.a + 1) > 1`:      "",
 		`{} | avg(.a > 1) > 1`:       "aggregate field expressions must resolve to a number type: avg(.a > 1)",
 		`{} | avg(name) > 1`:         "aggregate field expressions must resolve to a number type: avg(name)",
 		`{} | avg(true) > 1`:         "aggregate field expressions must resolve to a number type: avg(true)",
@@ -102,6 +113,31 @@ func TestCheckAggregate(t *testing.T) {
 			} else {
 				require.EqualError(t, err, want)
 			}
+		})
+	}
+}
+
+// Arithmetic and unary - are numeric whatever their operands are.
+func TestTypeOfOperations(t *testing.T) {
+	for query, want := range map[string]FieldType{
+		`{-(!.a)}`:          TypeFloat,
+		`{!.a + .b}`:        TypeFloat,
+		`{.a + !.b}`:        TypeFloat,
+		`{!.a + !.b}`:       TypeFloat,
+		`{!.a + 1}`:         TypeInt,
+		`{1 + !.a}`:         TypeInt,
+		`{!.a + duration}`:  TypeDuration,
+		`{.a + .b}`:         TypeFloat,
+		`{-duration}`:       TypeDuration,
+		`{!.a}`:             TypeBool,
+		`{!(.a + .b)}`:      TypeBool,
+		`{!.a > .b}`:        TypeBool,
+		`{(.a + !.b) = .c}`: TypeBool,
+		`{span:status}`:     TypeStatus,
+		`{span:kind}`:       TypeKind,
+	} {
+		t.Run(query, func(t *testing.T) {
+			require.Equal(t, want, TypeOf(filterOf(t, query)))
 		})
 	}
 }

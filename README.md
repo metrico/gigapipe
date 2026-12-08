@@ -195,7 +195,10 @@ differs:
   as described in [Depth limit](docs/configuration.md#depth-limit).
 - Groups of `by()` are ordered by key. Tempo's order is random.
 - `!` works inside spanset filters. Tempo returns nothing for such filters.
-- `!x` on a value that isn't a boolean is false. Tempo can fail.
+- `!x` on a value that isn't a boolean is nil, so `{ !x }` and `{ !!x }` don't
+  match. Tempo can fail.
+- `kind` and `status` compare with an attribute's text, as in `{ kind = .a }`.
+  In Tempo they never match an attribute.
 - Integer division and modulo by zero give nil. Tempo fails the query.
 - `sum()` over a mix of ints and floats adds every value. Tempo drops values
   whose type differs from the first value's.

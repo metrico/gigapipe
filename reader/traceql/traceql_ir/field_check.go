@@ -62,9 +62,8 @@ var EnumKeywords = map[FieldType][]string{
 	TypeKind:   {"unspecified", "internal", "server", "client", "producer", "consumer"},
 }
 
-// TypeOf is the type of e before it reads a span: an arithmetic result has
-// the type of its first operand that is not an attribute, and is a float
-// when every operand is an attribute.
+// TypeOf is the type of e before it reads a span: arithmetic and unary - have
+// the type of their first numeric operand, and are floats without one.
 func TypeOf(e FieldExpr) FieldType {
 	switch e := e.(type) {
 	case *Attribute:
@@ -91,7 +90,7 @@ func TypeOf(e FieldExpr) FieldType {
 		if !IsArithmetic(e.Op) {
 			return TypeBool
 		}
-		if t := TypeOf(e.LHS); t != TypeAttribute {
+		if t := TypeOf(e.LHS); t.IsNumeric() {
 			return t
 		}
 		return arithmeticType(TypeOf(e.RHS))
@@ -106,10 +105,10 @@ func TypeOf(e FieldExpr) FieldType {
 
 // arithmeticType is the type of an arithmetic result whose operand has type t.
 func arithmeticType(t FieldType) FieldType {
-	if t == TypeAttribute {
-		return TypeFloat
+	if t.IsNumeric() {
+		return t
 	}
-	return t
+	return TypeFloat
 }
 
 // checkedType is the type the checks give e. It is TypeOf, except that an

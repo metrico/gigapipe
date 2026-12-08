@@ -134,10 +134,9 @@ func (a *AttrConditionPlanner) getCond(c *condition) (sql.SQLCondition, error) {
 func (a *AttrConditionPlanner) getTerm(t *attrComparison, ctx *shared.PlannerContext) (sql.SQLCondition, error) {
 	key := t.Attr
 	// Normalize span: colon-intrinsic aliases to their canonical names.
-	if key == "span:duration" {
-		key = "duration"
-	} else if key == "span:name" {
-		key = "name"
+	switch key {
+	case "span:duration", "span:name", "span:status", "span:kind", "span:statusMessage":
+		key = strings.TrimPrefix(key, "span:")
 	}
 	if strings.HasPrefix(key, "span.") {
 		key = key[5:]

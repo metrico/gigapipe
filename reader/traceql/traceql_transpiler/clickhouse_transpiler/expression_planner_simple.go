@@ -135,9 +135,10 @@ func attrComparable(name, op string, kind traceql_ir.ValueKind) bool {
 		return true
 	case name == "duration" || name == "span:duration":
 		return kind == traceql_ir.ValueDuration && !isRegex
-	case name == "status" || name == "kind":
+	case name == "status" || name == "span:status" || name == "kind" || name == "span:kind":
 		return kind == traceql_ir.ValueIdent && isEquality
-	case name == "name" || name == "span:name" || name == "statusMessage" || name == "rootName" || name == "rootServiceName":
+	case name == "name" || name == "span:name" || name == "statusMessage" || name == "span:statusMessage" ||
+		name == "rootName" || name == "rootServiceName":
 		return isString
 	}
 	if _, ok := traceql_ir.AttributeKey(name); ok {

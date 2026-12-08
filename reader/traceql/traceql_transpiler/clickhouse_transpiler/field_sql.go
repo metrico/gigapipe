@@ -26,8 +26,12 @@ func fieldRefOf(name string) (fieldRef, error) {
 		return fieldRef{duration: true}, nil
 	case "name", "span:name", "rootName":
 		return fieldRef{key: "name"}, nil
-	case "status", "kind", "statusMessage":
-		return fieldRef{key: name}, nil
+	case "status", "span:status":
+		return fieldRef{key: "status"}, nil
+	case "kind", "span:kind":
+		return fieldRef{key: "kind"}, nil
+	case "statusMessage", "span:statusMessage":
+		return fieldRef{key: "statusMessage"}, nil
 	case "rootServiceName":
 		return fieldRef{key: "service.name"}, nil
 	}
@@ -70,8 +74,8 @@ func fieldKeys(e traceql_ir.FieldExpr) ([]string, error) {
 
 // fieldSQL compiles checked field expressions to ClickHouse SQL under the nil
 // rule: a missing attribute, a failed cast and an integer division or modulo
-// by zero are NULL, NULL propagates through arithmetic, and a comparison with
-// NULL is false. An attribute is cast to the type of the operand it meets.
+// by zero are NULL, NULL propagates through arithmetic and !, and a comparison
+// with NULL is false. An attribute is cast to the type of the operand it meets.
 type fieldSQL struct {
 	// attr is the column holding the value of an attribute key, NULL when
 	// the span lacks it.
@@ -144,7 +148,7 @@ func (c *fieldSQL) boolean(e traceql_ir.FieldExpr) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			return fmt.Sprintf("ifNull(NOT %s, 0)", b), nil
+			return "(NOT " + b + ")", nil
 		}
 	case *traceql_ir.NilTest:
 		v, err := c.value(e.Expr)
@@ -281,6 +285,10 @@ func (c *fieldSQL) comparison(e *traceql_ir.BinaryOp) (string, error) {
 			return n.val, err
 		})
 	case domainBool:
+		if e.Op != "=" && e.Op != "!=" {
+			// Booleans have no order.
+			return "0", nil
+		}
 		cmp, err = c.compareWith(e, c.boolean)
 	case domainString:
 		if traceql_ir.IsRegex(e.Op) {

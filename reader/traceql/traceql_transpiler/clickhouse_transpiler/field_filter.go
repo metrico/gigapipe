@@ -188,9 +188,7 @@ func nilWhenAbsent(e traceql_ir.FieldExpr) bool {
 			return nilWhenAbsent(e.LHS) || nilWhenAbsent(e.RHS)
 		}
 	case *traceql_ir.UnaryOp:
-		if e.Op == "-" {
-			return nilWhenAbsent(e.Expr)
-		}
+		return nilWhenAbsent(e.Expr)
 	}
 	return false
 }
