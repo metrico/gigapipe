@@ -14,11 +14,11 @@ type autocompleteRequestProcessor struct {
 }
 
 func (a *autocompleteRequestProcessor) Process(ctx *shared.PlannerContext) (chan []string, error) {
-	res := newSuggestions(ctx.AutocompleteMaxBytes)
-	if err := readSuggestions(ctx, a.main, res); err != nil {
+	var res suggestions
+	if err := res.read(ctx, a.main); err != nil {
 		return nil, err
 	}
-	return sendSuggestions(res.sorted(ctx.Limit)), nil
+	return sendSuggestions(res.fitting(ctx.AutocompleteMaxBytes)), nil
 }
 
 func (a *autocompleteRequestProcessor) SetMain(main shared.SQLRequestPlanner) {
@@ -26,106 +26,108 @@ func (a *autocompleteRequestProcessor) SetMain(main shared.SQLRequestPlanner) {
 }
 
 // complexAutocompleteRequestProcessor reads main one complexity portion of
-// traces at a time and merges the portions' suggestions, until they fill the
-// response.
+// traces at a time and merges the portions' suggestions.
 type complexAutocompleteRequestProcessor struct {
 	main shared.SQLRequestPlanner
 }
 
 func (c *complexAutocompleteRequestProcessor) Process(ctx *shared.PlannerContext,
 	portions int64) (chan []string, error) {
-	res := newSuggestions(ctx.AutocompleteMaxBytes)
+	var res suggestions
 	for i := range portions {
 		portionCtx := *ctx
 		portionCtx.RandomFilter = shared.RandomFilter{Max: int(portions), I: int(i)}
 		portionCtx.CachedTraceIds = nil
-		if err := readSuggestions(&portionCtx, c.main, res); err != nil {
+		if err := res.read(&portionCtx, c.main); err != nil {
 			return nil, err
 		}
-		if res.full {
-			break
-		}
 	}
-	return sendSuggestions(res.sorted(ctx.Limit)), nil
+	return sendSuggestions(res.fitting(ctx.AutocompleteMaxBytes)), nil
 }
 
 func (c *complexAutocompleteRequestProcessor) SetMain(main shared.SQLRequestPlanner) {
 	c.main = main
 }
 
-// suggestions are the distinct tag names or values read so far, within
-// maxBytes of text when it is positive.
-type suggestions struct {
-	maxBytes int
-	bytes    int
-	seen     map[string]struct{}
-	full     bool
-}
+// suggestions are distinct tag names or values in order. They may end with the
+// first one past the byte cap.
+type suggestions []string
 
-func newSuggestions(maxBytes int) *suggestions {
-	return &suggestions{maxBytes: maxBytes, seen: map[string]struct{}{}}
-}
-
-// add records s unless it is already there, and reports whether there is room
-// for more: once a new suggestion doesn't fit, it and every later one is left
-// out.
-func (s *suggestions) add(v string) bool {
-	if s.full {
-		return false
-	}
-	if _, ok := s.seen[v]; ok {
-		return true
-	}
-	if s.maxBytes > 0 && s.bytes+len(v) > s.maxBytes {
-		s.full = true
-		return false
-	}
-	s.seen[v] = struct{}{}
-	s.bytes += len(v)
-	return true
-}
-
-// sorted returns the suggestions in order, up to limit when it is positive.
-func (s *suggestions) sorted(limit int64) []string {
-	res := make([]string, 0, len(s.seen))
-	for v := range s.seen {
-		res = append(res, v)
-	}
-	slices.Sort(res)
-	if limit > 0 && int64(len(res)) > limit {
-		res = res[:limit]
-	}
-	return res
-}
-
-// readSuggestions runs main and adds its one string column to res. When res
-// fills, it stops reading and cancels the query.
-func readSuggestions(ctx *shared.PlannerContext, main shared.SQLRequestPlanner, res *suggestions) error {
-	req, err := main.Process(ctx)
+// read merges the suggestions main selects into s, up to ctx.Limit and the
+// first one past ctx.AutocompleteMaxBytes.
+func (s *suggestions) read(ctx *shared.PlannerContext, main shared.SQLRequestPlanner) error {
+	values, err := readSuggestions(ctx, main)
 	if err != nil {
 		return err
+	}
+	merged := append(*s, values...)
+	slices.Sort(merged)
+	merged = slices.Compact(merged)
+	if ctx.Limit > 0 && int64(len(merged)) > ctx.Limit {
+		merged = merged[:ctx.Limit]
+	}
+	if n, past := fit(merged, ctx.AutocompleteMaxBytes); past {
+		merged = merged[:n+1]
+	}
+	// s holds only the text of the values it keeps.
+	*s = slices.Clone(merged)
+	return nil
+}
+
+// fitting returns the suggestions within maxBytes of text.
+func (s suggestions) fitting(maxBytes int) []string {
+	n, _ := fit(s, maxBytes)
+	return s[:n]
+}
+
+// fit counts the leading values within maxBytes of text, or all when it is 0,
+// and reports whether a value past it follows.
+func fit(values []string, maxBytes int) (n int, past bool) {
+	bytes := 0
+	for i, v := range values {
+		bytes += len(v)
+		if maxBytes > 0 && bytes > maxBytes {
+			return i, true
+		}
+	}
+	return len(values), false
+}
+
+// readSuggestions runs main and returns its one string column. It cancels the
+// query at the first row that follows ctx.AutocompleteMaxBytes of text.
+func readSuggestions(ctx *shared.PlannerContext, main shared.SQLRequestPlanner) ([]string, error) {
+	req, err := main.Process(ctx)
+	if err != nil {
+		return nil, err
 	}
 	strReq, err := req.String(sql_select.DefaultCtx())
 	if err != nil {
-		return err
+		return nil, err
 	}
 	queryCtx, cancel := context.WithCancel(ctx.Ctx)
 	defer cancel()
 	rows, err := ctx.CHDb.QueryCtx(queryCtx, strReq)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer rows.Close()
+	var res []string
+	bytes := 0
 	for rows.Next() {
+		if ctx.AutocompleteMaxBytes > 0 && bytes >= ctx.AutocompleteMaxBytes {
+			// Close reads the rest of the result unless the query is cancelled.
+			cancel()
+			return res, nil
+		}
 		var s string
 		if err := rows.Scan(&s); err != nil {
-			return err
+			cancel()
+			return nil, err
 		}
-		if !res.add(s) {
-			return nil
-		}
+		res = append(res, s)
+		bytes += len(s)
 	}
-	return rows.Err()
+	return res, rows.Err()
 }
 
 func sendSuggestions(res []string) chan []string {

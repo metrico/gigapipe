@@ -105,7 +105,7 @@ Variables that are not Gigapipe-specific — `CLICKHOUSE_*`, `PORT`, `HOST`,
 ## TraceQL
 
 - **`GIGAPIPE_TRACEQL_ANCESTRY_ROUNDS`** - Number of rounds used to resolve span ancestry for TraceQL structural operators, an integer from `1` to `32` (default: `20`). With `R` rounds, traces up to `2^R` spans deep resolve. Spans of deeper traces, and of traces whose parent links form a cycle, are treated as unreachable. Each round adds work to every query using `>>` or `<<`. An invalid value stops Gigapipe at start-up. See [Depth limit](#depth-limit).
-- **`GIGAPIPE_TRACEQL_AUTOCOMPLETE_MAX_BYTES`** - Largest response, in bytes of tag names or values, of the trace tag autocomplete endpoints (`/api/v2/search/tags` and `/api/v2/search/tag/{tag}/values`) (default: `1000000`). Once the next value doesn't fit, Gigapipe stops reading and returns the values it has. `0` removes the limit. An invalid value stops Gigapipe at start-up.
+- **`GIGAPIPE_TRACEQL_AUTOCOMPLETE_MAX_BYTES`** - Largest response, in bytes of tag names or values, of the trace tag autocomplete endpoints (`/api/v2/search/tags` and `/api/v2/search/tag/{tag}/values`) (default: `1000000`). With a filtering `q`, the response ends before the first value, in sorted order, that doesn't fit. Without one, Gigapipe stops reading past the limit, and which values it returns can vary. `0` removes the limit. An invalid value stops Gigapipe at start-up.
 
 Structural TraceQL queries need ClickHouse 24.9 or newer; see [Requirements](#requirements).
 
