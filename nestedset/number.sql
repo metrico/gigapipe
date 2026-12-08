@@ -1,15 +1,10 @@
--- Statement 2 of a pass: the numbering of the batch, in tempo_traces_nested_set column order.
+-- Statement 3 of a pass: the numbering of the batch, in tempo_traces_nested_set column order.
 -- Tokens: {DB} table prefix, {PASS} pass id, {ZERO} the frontier row's trace id, {NO_FRONTIER} the error message
 -- when the node lacks the pass's frontier row.
 WITH RECURSIVE
--- One node per span id: the earliest copy places it.
+-- The batch's edges, which statement 2 read once: ClickHouse runs a CTE at each of its uses.
 edges AS (
-    SELECT trace_id, span_id,
-           argMin(toFixedString(substring(parent_id, 1, 8), 8), timestamp_ns) AS parent,
-           min(timestamp_ns) AS ts
-    FROM {DB}tempo_traces
-    WHERE trace_id IN (SELECT trace_id FROM {DB}tempo_traces_nested_set_batch WHERE pass = {PASS} AND trace_id != {ZERO})
-    GROUP BY trace_id, span_id
+    SELECT trace_id, span_id, parent, ts FROM {DB}tempo_traces_nested_set_edges WHERE pass = {PASS}
 ),
 links AS (
     SELECT e.trace_id AS trace_id, e.span_id AS span_id, e.parent AS parent, e.ts AS ts,

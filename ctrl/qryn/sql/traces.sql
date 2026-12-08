@@ -176,3 +176,15 @@ CREATE TABLE IF NOT EXISTS {{.DB}}.tempo_traces_nested_set_lease {{.OnCluster}} 
 ORDER BY term
 TTL toDateTime(expires_at) + INTERVAL 1 DAY
 SETTINGS non_replicated_deduplication_window = 100{{.MORE_CREATE_SETTINGS}};
+
+## The edges of each numbering pass's batch: one row per span id, placed by its earliest copy; local to each node.
+CREATE TABLE IF NOT EXISTS {{.DB}}.tempo_traces_nested_set_edges {{.OnCluster}} (
+    pass UUID,
+    trace_id FixedString(16),
+    span_id FixedString(8),
+    parent FixedString(8),
+    ts Int64,
+    inserted_at DateTime DEFAULT now()
+) Engine = MergeTree
+ORDER BY (pass, trace_id, span_id)
+TTL inserted_at + INTERVAL 1 HOUR {{.CREATE_SETTINGS}};

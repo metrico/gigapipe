@@ -54,7 +54,8 @@ func (s ConnStore) WriteLease(ctx context.Context, w LeaseWrite) error {
 func (s ConnStore) leaseTable() leaseTable { return leaseTable{conn: s.Conn, name: leaseTableName} }
 
 // ClusterStore is a Store over a connection to one node of a cluster. Each
-// pass numbers every shard's traces on that shard.
+// pass has every shard number the traces it received spans for, reading
+// their spans from every shard.
 type ClusterStore struct {
 	Conn              clickhouse.Conn
 	Cluster, Database string

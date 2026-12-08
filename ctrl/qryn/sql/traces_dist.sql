@@ -61,3 +61,12 @@ CREATE TABLE IF NOT EXISTS {{.DB}}.tempo_traces_nested_set_lease_dist {{.OnClust
     expires_at DateTime64(3),
     cursor DateTime64(3) DEFAULT 0
 ) ENGINE = Distributed('{{.CLUSTER}}','{{.DB}}', 'tempo_traces_nested_set_lease', 0) {{.DIST_CREATE_SETTINGS}};
+
+## Same placement as tempo_traces_dist for rows with an empty oid; the numbering pass writes shard-locally.
+CREATE TABLE IF NOT EXISTS {{.DB}}.tempo_traces_nested_set_edges_dist {{.OnCluster}} (
+    pass UUID,
+    trace_id FixedString(16),
+    span_id FixedString(8),
+    parent FixedString(8),
+    ts Int64
+) ENGINE = Distributed('{{.CLUSTER}}','{{.DB}}', 'tempo_traces_nested_set_edges', sipHash64('', trace_id)) {{.DIST_CREATE_SETTINGS}};

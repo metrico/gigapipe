@@ -72,6 +72,7 @@ var fakeStatements = statements{
 		return q
 	},
 	frontier: func(id string) string { return "frontier " + id },
+	edges:    func(id string) string { return "edges " + id },
 	number:   func(id string) string { return "number " + id },
 }
 
@@ -101,8 +102,9 @@ func TestAPassScansFromItsCursorAndAdvancesToTheFrontier(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.got) != 4 || !strings.Contains(r.got[1], " 2026-10-29T10:00:00Z 2026-10-29T10:02:00Z ") || !strings.HasPrefix(r.got[3], "number ") {
-		t.Errorf("ran %q, want the batch from the cursor cut off at the running read, the frontier read and the numbering", r.got)
+	if len(r.got) != 5 || !strings.Contains(r.got[1], " 2026-10-29T10:00:00Z 2026-10-29T10:02:00Z ") ||
+		!strings.HasPrefix(r.got[3], "edges ") || !strings.HasPrefix(r.got[4], "number ") {
+		t.Errorf("ran %q, want the batch from the cursor cut off at the running read, the frontier read, the edges and the numbering", r.got)
 	}
 	if !next.Equal(frontier) {
 		t.Errorf("next cursor %v, want the frontier %v", next, frontier)
@@ -110,7 +112,7 @@ func TestAPassScansFromItsCursorAndAdvancesToTheFrontier(t *testing.T) {
 }
 
 func TestAFailedPassKeepsTheCursor(t *testing.T) {
-	for _, step := range []string{"running", "batch", "frontier", "number"} {
+	for _, step := range []string{"running", "batch", "frontier", "edges", "number"} {
 		r := &recorder{n: 3, frontier: frontier, fail: step}
 		next, err := r.run(cursor0)
 		if err == nil || !next.Equal(cursor0) {
@@ -124,9 +126,9 @@ func TestAPassNumbersTheBatchItWrote(t *testing.T) {
 	if _, err := r.run(cursor0); err != nil {
 		t.Fatal(err)
 	}
-	var batch, read, number string
-	if len(r.got) != 4 {
-		t.Fatalf("ran %q, want the running read, the batch, the frontier read, then the numbering", r.got)
+	var batch, read, edges, number string
+	if len(r.got) != 5 {
+		t.Fatalf("ran %q, want the running read, the batch, the frontier read, the edges, then the numbering", r.got)
 	}
 	if n, err := fmt.Sscanf(r.got[1], "batch %s", &batch); n != 1 || err != nil {
 		t.Fatalf("batch statement %q: %v", r.got[1], err)
@@ -134,11 +136,14 @@ func TestAPassNumbersTheBatchItWrote(t *testing.T) {
 	if n, err := fmt.Sscanf(r.got[2], "frontier %s", &read); n != 1 || err != nil {
 		t.Fatalf("frontier read %q: %v", r.got[2], err)
 	}
-	if n, err := fmt.Sscanf(r.got[3], "number %s", &number); n != 1 || err != nil {
-		t.Fatalf("numbering statement %q: %v", r.got[3], err)
+	if n, err := fmt.Sscanf(r.got[3], "edges %s", &edges); n != 1 || err != nil {
+		t.Fatalf("edges statement %q: %v", r.got[3], err)
 	}
-	if number != batch || read != batch {
-		t.Errorf("ran %q, want both statements with one pass id", r.got)
+	if n, err := fmt.Sscanf(r.got[4], "number %s", &number); n != 1 || err != nil {
+		t.Fatalf("numbering statement %q: %v", r.got[4], err)
+	}
+	if number != batch || edges != batch || read != batch {
+		t.Errorf("ran %q, want every statement with one pass id", r.got)
 	}
 }
 
@@ -350,16 +355,20 @@ func TestTheBatchReadsTheNumberingVersionsNotTheNestedSetHistory(t *testing.T) {
 
 func TestTheNumberingReadsOnlyItsBatch(t *testing.T) {
 	for name, st := range bothStatements() {
-		q := st.number("p1")
+		q := st.edges("p1")
 		if !strings.Contains(q, "tempo_traces_nested_set_batch WHERE pass = toUUID('p1')") || strings.Contains(q, "tempo_traces_touched") {
-			t.Errorf("%s numbering does not read only batch p1:\n%s", name, q)
+			t.Errorf("%s edges do not read only batch p1:\n%s", name, q)
+		}
+		q = st.number("p1")
+		if !strings.Contains(q, "tempo_traces_nested_set_edges WHERE pass = toUUID('p1')") || regexp.MustCompile(`tempo_traces(_dist)?\b`).MatchString(q) {
+			t.Errorf("%s numbering does not read only the edges of p1:\n%s", name, q)
 		}
 	}
 }
 
 func TestPassStatementsDoNotReadTenants(t *testing.T) {
 	for name, st := range bothStatements() {
-		if q := st.batch("p1", time.Time{}, RunningRead{}, Reads{}) + st.number("p1"); regexp.MustCompile(`\boid\b`).MatchString(q) {
+		if q := st.batch("p1", time.Time{}, RunningRead{}, Reads{}) + st.edges("p1") + st.number("p1"); regexp.MustCompile(`\boid\b`).MatchString(q) {
 			t.Errorf("%s pass reads oid:\n%s", name, q)
 		}
 	}
@@ -369,6 +378,7 @@ func TestClusterStatementsRunOnEachShardsFirstReplica(t *testing.T) {
 	st := clusterStatements("c", "db", time.Second, 10)
 	for target, q := range map[string]string{
 		"`db`.tempo_traces_nested_set_batch_dist": st.batch("p1", time.Time{}, RunningRead{}, Reads{}),
+		"`db`.tempo_traces_nested_set_edges_dist": st.edges("p1"),
 		"`db`.tempo_traces_nested_set_dist":       st.number("p1"),
 	} {
 		for _, want := range []string{

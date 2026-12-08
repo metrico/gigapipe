@@ -32,6 +32,9 @@ func timeExpr(c time.Time) string {
 //go:embed batch.sql
 var batchSQL string
 
+//go:embed edges.sql
+var edgesSQL string
+
 //go:embed number.sql
 var numberSQL string
 
@@ -196,7 +199,19 @@ func batchSelect(t tables, id string, idle time.Duration, maxSpans int, r replic
 	).Replace(batchSQL)
 }
 
-// numberSelect returns the SELECT that numbers a pass's batch.
+// edgesSelect returns the SELECT of the edges of a pass's batch. On a cluster
+// it reads the batch's traces from every shard: a trace's spans may be on
+// more than one, and each shard that numbers it must number all of them.
+func edgesSelect(t tables, id string, cluster bool) string {
+	traces, in := "tempo_traces", "IN"
+	if cluster {
+		traces, in = "tempo_traces_dist", "GLOBAL IN"
+	}
+	return strings.NewReplacer("{DB}", t.prefix(), "{PASS}", passID(id), "{ZERO}", zeroTrace, "{TRACES}", traces,
+		"{IN}", in).Replace(edgesSQL)
+}
+
+// numberSelect returns the SELECT that numbers a pass's batch from its edges.
 func numberSelect(t tables, id string) string {
 	return strings.NewReplacer("{DB}", t.prefix(), "{PASS}", passID(id), "{ZERO}", zeroTrace, "{NO_FRONTIER}", noFrontier).Replace(numberSQL)
 }
@@ -219,15 +234,17 @@ const clusterSettings = passSettings + ", parallel_distributed_insert_select = 2
 
 const (
 	batchColumns     = "(pass, trace_id, touched)"
+	edgesColumns     = "(pass, trace_id, span_id, parent, ts)"
 	nestedSetColumns = "(trace_id, span_id, date, left, right, parent, version)"
 )
 
-// statements renders the read of the oldest running insert, the two
+// statements renders the read of the oldest running insert, the three
 // statements of a pass by pass id, and the read of its batch size and frontier.
 type statements struct {
 	running  string
 	batch    func(id string, cursor time.Time, running RunningRead, reads Reads) string
 	frontier func(id string) string
+	edges    func(id string) string
 	number   func(id string) string
 }
 
@@ -250,6 +267,9 @@ func localStatements(idle time.Duration, maxSpans int, r replica) statements {
 				batchSelect(t, id, idle, maxSpans, r, cursor, running, reads) + "\n" + passSettings
 		},
 		frontier: func(id string) string { return frontierSelect(t, id) },
+		edges: func(id string) string {
+			return "INSERT INTO tempo_traces_nested_set_edges " + edgesColumns + "\n" + edgesSelect(t, id, false) + "\n" + passSettings
+		},
 		number: func(id string) string {
 			return "INSERT INTO tempo_traces_nested_set " + nestedSetColumns + "\n" + numberSelect(t, id) + "\n" + passSettings
 		},
@@ -275,6 +295,9 @@ func clusterStatements(cluster, db string, idle time.Duration, maxSpans int) sta
 			return "SELECT sum(n), min(f) FROM cluster(" + quote(cluster) + ", view(\n" + frontierSelect(t, id) + "\n))\n" +
 				"SETTINGS load_balancing = 'in_order', prefer_localhost_replica = 0"
 		},
+		edges: func(id string) string {
+			return onShards("tempo_traces_nested_set_edges_dist", edgesColumns, edgesSelect(t, id, true))
+		},
 		number: func(id string) string {
 			return onShards("tempo_traces_nested_set_dist", nestedSetColumns, numberSelect(t, id))
 		},
@@ -292,9 +315,9 @@ var errNoRunning = errors.New("the running-insert read reached no node")
 var errNoFrontier = errors.New("the numbering pass read no frontier")
 
 // run runs one pass from cursor under a new pass id: the read of the oldest
-// running insert, the batch cut off at it and at reads, then its numbering
-// unless the batch is empty. It returns the frontier the batch read, or cursor
-// when any step fails, and the pass's read, zero when it took none.
+// running insert, the batch cut off at it and at reads, then its edges and
+// numbering unless the batch is empty. It returns the frontier the batch read,
+// or cursor when any step fails, and the pass's read, zero when it took none.
 func run(ctx context.Context, insert inserter, read reader, st statements, cursor time.Time, reads Reads) (time.Time, RunningRead, error) {
 	id := uuid.NewString()
 	var running RunningRead
@@ -316,8 +339,10 @@ func run(ctx context.Context, insert inserter, read reader, st statements, curso
 		return cursor, running, errNoFrontier
 	}
 	if n > 0 {
-		if err := insert(ctx, st.number(id)); err != nil {
-			return cursor, running, err
+		for _, q := range []string{st.edges(id), st.number(id)} {
+			if err := insert(ctx, q); err != nil {
+				return cursor, running, err
+			}
 		}
 	}
 	return frontier, running, nil
@@ -345,7 +370,8 @@ func Pass(ctx context.Context, conn clickhouse.Conn, idle time.Duration, maxSpan
 }
 
 // ClusterPass is Pass on every shard of cluster over the tables of db, each
-// shard numbering its own traces; maxSpans applies per shard. The next cursor
+// shard numbering the traces it received spans for, from their spans on every
+// shard; maxSpans applies per shard. The next cursor
 // is the least of the shards' frontiers.
 func ClusterPass(ctx context.Context, conn clickhouse.Conn, cluster, db string, idle time.Duration, maxSpans int, cursor time.Time, reads Reads) (time.Time, RunningRead, error) {
 	return run(ctx, connInserter(conn), connReader(conn), clusterStatements(cluster, db, idle, maxSpans), cursor, reads)
