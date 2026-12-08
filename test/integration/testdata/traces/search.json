@@ -1,4 +1,8 @@
 {
+  "metrics": {
+    "completedJobs": 1,
+    "totalJobs": 1
+  },
   "traces": [
     {
       "durationMs": 169,

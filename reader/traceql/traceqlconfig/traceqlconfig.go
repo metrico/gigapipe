@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"time"
 )
 
 const (
@@ -20,15 +21,42 @@ const (
 	AutocompleteMaxBytesEnv = "GIGAPIPE_TRACEQL_AUTOCOMPLETE_MAX_BYTES"
 	// DefaultAutocompleteMaxBytes applies when AutocompleteMaxBytesEnv is unset.
 	DefaultAutocompleteMaxBytes = 1_000_000
+
+	// PortionSpansEnv sets the most spans a TraceQL search or tag autocomplete
+	// reads per portion.
+	PortionSpansEnv = "GIGAPIPE_TRACEQL_PORTION_SPANS"
+	// DefaultPortionSpans applies when PortionSpansEnv is unset.
+	DefaultPortionSpans = 2500000
+
+	// SearchMaxDurationEnv sets the longest range of a TraceQL search or tag
+	// autocomplete; 0 means no limit.
+	SearchMaxDurationEnv = "GIGAPIPE_TRACEQL_SEARCH_MAX_DURATION"
+	// DefaultSearchMaxDuration applies when SearchMaxDurationEnv is unset.
+	DefaultSearchMaxDuration = 168 * time.Hour
 )
 
 var (
-	ancestryRounds       = DefaultAncestryRounds
-	autocompleteMaxBytes = DefaultAutocompleteMaxBytes
+	ancestryRounds             = DefaultAncestryRounds
+	autocompleteMaxBytes       = DefaultAutocompleteMaxBytes
+	portionSpans         int64 = DefaultPortionSpans
+	searchMaxDuration          = DefaultSearchMaxDuration
 )
 
 // Init reads the settings from the environment. Call it at startup.
 func Init() error {
+	if err := initAncestryRounds(); err != nil {
+		return err
+	}
+	if err := initAutocompleteMaxBytes(); err != nil {
+		return err
+	}
+	if err := initPortionSpans(); err != nil {
+		return err
+	}
+	return initSearchMaxDuration()
+}
+
+func initAncestryRounds() error {
 	ancestryRounds = DefaultAncestryRounds
 	if v := os.Getenv(AncestryRoundsEnv); v != "" {
 		rounds, err := strconv.Atoi(v)
@@ -37,6 +65,10 @@ func Init() error {
 		}
 		ancestryRounds = rounds
 	}
+	return nil
+}
+
+func initAutocompleteMaxBytes() error {
 	autocompleteMaxBytes = DefaultAutocompleteMaxBytes
 	if v := os.Getenv(AutocompleteMaxBytesEnv); v != "" {
 		n, err := strconv.Atoi(v)
@@ -45,6 +77,34 @@ func Init() error {
 		}
 		autocompleteMaxBytes = n
 	}
+	return nil
+}
+
+func initPortionSpans() error {
+	portionSpans = DefaultPortionSpans
+	v := os.Getenv(PortionSpansEnv)
+	if v == "" {
+		return nil
+	}
+	spans, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || spans < 1 {
+		return fmt.Errorf("%s=%q: want a positive integer", PortionSpansEnv, v)
+	}
+	portionSpans = spans
+	return nil
+}
+
+func initSearchMaxDuration() error {
+	searchMaxDuration = DefaultSearchMaxDuration
+	v := os.Getenv(SearchMaxDurationEnv)
+	if v == "" {
+		return nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < 0 {
+		return fmt.Errorf("%s=%q: want a non-negative duration such as 168h, or 0 for no limit", SearchMaxDurationEnv, v)
+	}
+	searchMaxDuration = d
 	return nil
 }
 
@@ -57,4 +117,14 @@ func AncestryRounds() int {
 // 0 for none.
 func AutocompleteMaxBytes() int {
 	return autocompleteMaxBytes
+}
+
+// PortionSpans returns the span budget of one portion.
+func PortionSpans() int64 {
+	return portionSpans
+}
+
+// SearchMaxDuration returns the longest search range, 0 meaning no limit.
+func SearchMaxDuration() time.Duration {
+	return searchMaxDuration
 }
