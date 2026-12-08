@@ -7,6 +7,7 @@ import (
 
 	model "github.com/metrico/qryn/v5/reader/model"
 	"github.com/metrico/qryn/v5/reader/traceql/timerange"
+	traceql_ir "github.com/metrico/qryn/v5/reader/traceql/traceql_ir"
 	"github.com/metrico/qryn/v5/reader/traceql/traceql_transpiler/clickhouse_transpiler"
 	sql "github.com/metrico/qryn/v5/reader/utils/sql_select"
 )
@@ -109,7 +110,7 @@ func addByLabels(query sql.ISelect, groupBy *[]sql.SQLObject, byLabels []string,
 	var custom []string
 	for i, label := range byLabels {
 		if col := resolveAttrColumn(label); col != "" {
-			resolved = append(resolved, label)
+			resolved = append(resolved, traceql_ir.QueryName(label))
 			alias := fmt.Sprintf("by_%d", i)
 			query.Select(append(query.GetSelect(), sql.NewCol(sql.NewRawObject("main."+col), alias))...)
 			*groupBy = append(*groupBy, sql.NewRawObject(alias))
@@ -117,7 +118,9 @@ func addByLabels(query sql.ISelect, groupBy *[]sql.SQLObject, byLabels []string,
 			custom = append(custom, label)
 		}
 	}
-	resolved = append(resolved, custom...)
+	for _, label := range custom {
+		resolved = append(resolved, traceql_ir.QueryName(label))
+	}
 	if len(custom) == 0 {
 		return resolved
 	}
@@ -213,13 +216,10 @@ func resolveAttrColumn(label string) string {
 	return ""
 }
 
-// stripAttrPrefix removes "span.", "resource." prefixes from attribute names for GIN lookup.
+// stripAttrPrefix returns the storage key of a by label, without its scope.
 func stripAttrPrefix(label string) string {
-	if strings.HasPrefix(label, "span.") {
-		return label[5:]
-	}
-	if strings.HasPrefix(label, "resource.") {
-		return label[9:]
+	if key, ok := traceql_ir.AttributeKey(label); ok {
+		return key
 	}
 	return label
 }

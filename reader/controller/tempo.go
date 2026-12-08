@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/metrico/qryn/v5/reader/model"
+	traceql_parser "github.com/metrico/qryn/v5/reader/traceql/traceql_parser"
 	"github.com/metrico/qryn/v5/reader/utils/unmarshal"
 	common "go.opentelemetry.io/proto/otlp/common/v1"
 	resource "go.opentelemetry.io/proto/otlp/resource/v1"
@@ -298,7 +299,11 @@ func (t *TempoController) ValuesV2(w http.ResponseWriter, r *http.Request) {
 		}
 		timespan[i] = time.Unix(iT, 0)
 	}
-	tag := r.PathValue("tag")
+	tag, err := traceql_parser.DecodeName(r.PathValue("tag"))
+	if err != nil {
+		PromError(400, fmt.Sprintf("invalid tag %q: %v", r.PathValue("tag"), err), w)
+		return
+	}
 	if tag == "status" {
 		tag = "otel.status_code"
 	}
