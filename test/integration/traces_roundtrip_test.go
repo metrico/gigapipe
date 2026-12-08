@@ -185,6 +185,56 @@ func TestTracesRoundTrip(t *testing.T) {
 			}
 		}
 	})
+
+	// Without q, tag names and values come back sorted and capped at limit,
+	// as they do with a filter.
+	t.Run("v2 tags and values without q honour limit", func(t *testing.T) {
+		withLimit := func(limit string) url.Values {
+			out := url.Values{"limit": {limit}}
+			for k, vals := range window {
+				out[k] = vals
+			}
+			return out
+		}
+		values := func(params url.Values) []string {
+			var resp struct {
+				TagValues []struct {
+					Value string `json:"value"`
+				} `json:"tagValues"`
+			}
+			mustUnmarshal(t, apiGet(t, "/api/v2/search/tag/resource.service.name/values", params), &resp)
+			var got []string
+			for _, v := range resp.TagValues {
+				got = append(got, v.Value)
+			}
+			return got
+		}
+
+		all := values(window)
+		if len(all) < 2 || !slices.IsSorted(all) {
+			t.Fatalf("v2 service values %v: want at least 2, sorted", all)
+		}
+		if got := values(withLimit("1")); !slices.Equal(got, all[:1]) {
+			t.Errorf("v2 service values with limit=1: got %v, want %v", got, all[:1])
+		}
+
+		var tags struct {
+			Scopes []struct {
+				Name string   `json:"name"`
+				Tags []string `json:"tags"`
+			} `json:"scopes"`
+		}
+		mustUnmarshal(t, apiGet(t, "/api/v2/search/tags", withLimit("1")), &tags)
+		var got []string
+		for _, s := range tags.Scopes {
+			if s.Name != "intrinsic" {
+				got = append(got, s.Tags...)
+			}
+		}
+		if len(got) != 1 {
+			t.Errorf("v2 tags with limit=1: got %v, want 1 attribute name", got)
+		}
+	})
 }
 
 func withQuery(v url.Values, q string) url.Values {

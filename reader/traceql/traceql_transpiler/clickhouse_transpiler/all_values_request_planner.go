@@ -12,11 +12,12 @@ type AllValuesRequestPlanner struct {
 
 func (a *AllValuesRequestPlanner) Process(ctx *shared.PlannerContext) (sql.ISelect, error) {
 	dateFrom, dateTo := timerange.SpanDate("date", ctx.From, ctx.To)
-	return sql.NewSelect().
+	res := sql.NewSelect().
 		Distinct(true).
 		Select(sql.NewSimpleCol("val", "val")).
 		From(sql.NewRawObject(ctx.TracesKVDistTable)).
 		AndWhere(
 			dateFrom, dateTo,
-			sql.Eq(sql.NewRawObject("key"), sql.NewStringVal(a.Key))), nil
+			sql.Eq(sql.NewRawObject("key"), sql.NewStringVal(a.Key)))
+	return orderAndLimit(res, "val", ctx.Limit), nil
 }
