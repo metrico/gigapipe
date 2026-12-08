@@ -113,6 +113,24 @@ func narrowFilter(ctx *shared.PlannerContext) sql.SQLCondition {
 	return inSubquery(ctx, sql.NewRawObject("(trace_id, span_id)"), spans)
 }
 
+// spanKey is the columns of table that tell spans apart: the span id, and the
+// start time with ctx.TracesByStart.
+func spanKey(ctx *shared.PlannerContext, table string) []sql.SQLObject {
+	key := []sql.SQLObject{sql.NewRawObject(table + ".trace_id"), sql.NewRawObject(table + ".span_id")}
+	if ctx.TracesByStart {
+		key = append(key, sql.NewRawObject(table+".timestamp_ns"))
+	}
+	return key
+}
+
+// spanStart is the start time of a group of table's rows with one spanKey.
+func spanStart(ctx *shared.PlannerContext, table string) string {
+	if ctx.TracesByStart {
+		return table + ".timestamp_ns"
+	}
+	return "any(" + table + ".timestamp_ns)"
+}
+
 // rawCond is a condition written as SQL.
 type rawCond string
 

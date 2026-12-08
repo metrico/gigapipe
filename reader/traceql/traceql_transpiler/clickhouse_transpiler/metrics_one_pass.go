@@ -50,6 +50,13 @@ func loneFilter(pipeline *traceql_ir.Pipeline) (filter traceql_ir.FieldExpr, ok 
 	return selector.Filter, true
 }
 
+// LoneSelector reports whether query is a lone selector, whose metrics count
+// the rows that pass its filter, not every row of its span ids.
+func LoneSelector(query *traceql_ir.Query) bool {
+	_, ok := loneFilter(&query.Pipeline)
+	return ok
+}
+
 // rowFilterOf is what the filter of a lone selector requires of each traces
 // row, or nil when that is nothing or pipeline is no lone selector.
 func rowFilterOf(pipeline *traceql_ir.Pipeline) traceql_ir.FieldExpr {

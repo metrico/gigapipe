@@ -19,7 +19,7 @@ func TestMetricsCompareRequest(t *testing.T) {
 	}
 	q, err := traceql_ir.Parse(`{.a = "x"} | compare({.b = "y" || .c = 3}, 5)`)
 	require.NoError(t, err)
-	got := compareRequest(q.Metrics, ctx)
+	got := compareRequest(q, ctx)
 	require.Equal(t, 5, got.TopN)
 	require.Equal(t, int64(100e9), got.BaselineFromNS)
 	require.Equal(t, int64(200e9), got.BaselineToNS)
@@ -28,7 +28,7 @@ func TestMetricsCompareRequest(t *testing.T) {
 	q, err = traceql_ir.Parse(`{} | compare({.b = "y"}, 2, 50000000000, 150000000000)`)
 	require.NoError(t, err)
 	ctx.IsCluster = true
-	got = compareRequest(q.Metrics, ctx)
+	got = compareRequest(q, ctx)
 	require.Equal(t, int64(50e9), got.BaselineFromNS)
 	require.Equal(t, int64(150e9), got.BaselineToNS)
 	require.Equal(t, int64(100e9), got.FromNS)

@@ -46,6 +46,8 @@ type MetricsRequest struct {
 	AttrsTable string
 	// GlobalAttrsJoin joins the by-label pivot GLOBAL: Read is a Distributed table.
 	GlobalAttrsJoin bool
+	// ByStart reads the by-labels per span id and start time, not per span id.
+	ByStart bool
 }
 
 // BuildMetricsRangeQuery builds a ClickHouse SQL query for a metrics range request.
@@ -61,7 +63,7 @@ func BuildMetricsRangeQuery(req *MetricsRequest) (sql.ISelect, []string, error) 
 		sql.NewCol(sql.NewRawObject(valueExpr), "value"),
 	)
 	groupBy := []sql.SQLObject{sql.NewRawObject("ts")}
-	resolvedByLabels := addByLabels(query, &groupBy, req.By, req.FromNS, req.ToNS, req.AttrsTable, req.GlobalAttrsJoin)
+	resolvedByLabels := addByLabels(query, &groupBy, req)
 	query.GroupBy(groupBy...).
 		OrderBy(sql.NewOrderBy(sql.NewRawObject("ts"), sql.ORDER_BY_DIRECTION_ASC))
 	return query, resolvedByLabels, nil
@@ -75,7 +77,7 @@ func BuildMetricsInstantQuery(req *MetricsRequest) (sql.ISelect, []string, error
 	}
 	query := spansQuery(req).Select(sql.NewCol(sql.NewRawObject(valueExpr), "value"))
 	var groupBy []sql.SQLObject
-	resolvedByLabels := addByLabels(query, &groupBy, req.By, req.FromNS, req.ToNS, req.AttrsTable, req.GlobalAttrsJoin)
+	resolvedByLabels := addByLabels(query, &groupBy, req)
 	if len(groupBy) > 0 {
 		query.GroupBy(groupBy...)
 	}
@@ -100,14 +102,13 @@ func spansQuery(req *MetricsRequest) sql.ISelect {
 		From(sql.NewCol(sql.NewWithRef(req.Spans), "main"))
 }
 
-// addByLabels adds a column and a group-by key to query per by-label:
+// addByLabels adds a column and a group-by key to query per by-label of req:
 // intrinsics from main, then other attributes pivoted from the attributes
-// table, GLOBAL when globalJoin. It returns the labels in column order.
-func addByLabels(query sql.ISelect, groupBy *[]sql.SQLObject, byLabels []string,
-	fromNS, toNS int64, attrsTable string, globalJoin bool) []string {
-	resolved := make([]string, 0, len(byLabels))
+// table. It returns the labels in column order.
+func addByLabels(query sql.ISelect, groupBy *[]sql.SQLObject, req *MetricsRequest) []string {
+	resolved := make([]string, 0, len(req.By))
 	var custom []string
-	for i, label := range byLabels {
+	for i, label := range req.By {
 		if col := resolveAttrColumn(label); col != "" {
 			resolved = append(resolved, label)
 			alias := fmt.Sprintf("by_%d", i)
@@ -121,20 +122,17 @@ func addByLabels(query sql.ISelect, groupBy *[]sql.SQLObject, byLabels []string,
 	if len(custom) == 0 {
 		return resolved
 	}
-	dateFrom, dateTo := timerange.SpanDate("date", time.Unix(0, fromNS), time.Unix(0, toNS))
-	tsFrom, tsTo := timerange.SpanStart("timestamp_ns", fromNS, toNS)
-	byWith, byAliases := buildByPivotCTE(custom, sql.And(dateFrom, dateTo, tsFrom, tsTo), attrsTable)
+	dateFrom, dateTo := timerange.SpanDate("date", time.Unix(0, req.FromNS), time.Unix(0, req.ToNS))
+	tsFrom, tsTo := timerange.SpanStart("timestamp_ns", req.FromNS, req.ToNS)
+	byWith, byAliases := buildByPivotCTE(custom, sql.And(dateFrom, dateTo, tsFrom, tsTo), req.AttrsTable, req.ByStart)
 	query.AddWith(byWith)
 	join := "LEFT"
-	if globalJoin {
+	if req.GlobalAttrsJoin {
 		join = "GLOBAL LEFT"
 	}
 	query.AddJoin(sql.NewJoin(join,
 		sql.NewCol(sql.NewWithRef(byWith), "by_attrs"),
-		sql.And(
-			sql.Eq(sql.NewRawObject("main.trace_id"), sql.NewRawObject("by_attrs.trace_id")),
-			sql.Eq(sql.NewRawObject("main.span_id"), sql.NewRawObject("by_attrs.span_id")),
-		),
+		sameSpan("main", "by_attrs", req.ByStart),
 	))
 	for i, alias := range byAliases {
 		displayAlias := fmt.Sprintf("by_custom_%d", i)
@@ -224,16 +222,13 @@ func stripAttrPrefix(label string) string {
 	return label
 }
 
-// buildByPivotCTE builds a CTE that pivots attribute values into columns, one row per span.
-// window selects the attribute rows it reads.
-func buildByPivotCTE(labels []string, window sql.SQLCondition, attrsTable string) (*sql.With, []string) {
+// buildByPivotCTE builds a CTE that pivots attribute values into columns, one row per span,
+// or per span and start time with byStart. window selects the attribute rows it reads.
+func buildByPivotCTE(labels []string, window sql.SQLCondition, attrsTable string, byStart bool) (*sql.With, []string) {
 	ginKeys := make([]string, len(labels))
 	aliases := make([]string, len(labels))
 
-	selectCols := []sql.SQLObject{
-		sql.NewRawObject("trace_id"),
-		sql.NewRawObject("span_id"),
-	}
+	selectCols := spanCols(byStart)
 
 	for i, label := range labels {
 		ginKeys[i] = stripAttrPrefix(label)
@@ -255,12 +250,34 @@ func buildByPivotCTE(labels []string, window sql.SQLCondition, attrsTable string
 
 	pivot := sql.NewSelect().
 		Select(selectCols...).
-		From(sql.NewRawObject(attrsTable+" FINAL")).
+		From(sql.NewRawObject(attrsTable + " FINAL")).
 		AndWhere(window).
 		AndWhere(sql.NewIn(sql.NewRawObject("key"), stringsToSQLObjects(ginKeys)...)).
-		GroupBy(sql.NewRawObject("trace_id"), sql.NewRawObject("span_id"))
+		GroupBy(spanCols(byStart)...)
 
 	return sql.NewWith(pivot, "by_attrs"), aliases
+}
+
+// spanCols are the columns that identify a span, its start time among them
+// with byStart.
+func spanCols(byStart bool) []sql.SQLObject {
+	cols := []sql.SQLObject{sql.NewRawObject("trace_id"), sql.NewRawObject("span_id")}
+	if byStart {
+		cols = append(cols, sql.NewRawObject("timestamp_ns"))
+	}
+	return cols
+}
+
+// sameSpan joins the tables aliased left and right on the span id, and on the
+// start time with byStart.
+func sameSpan(left, right string, byStart bool) sql.SQLCondition {
+	eq := func(col string) sql.SQLCondition {
+		return sql.Eq(sql.NewRawObject(left+"."+col), sql.NewRawObject(right+"."+col))
+	}
+	if byStart {
+		return sql.And(eq("trace_id"), eq("span_id"), eq("timestamp_ns"))
+	}
+	return sql.And(eq("trace_id"), eq("span_id"))
 }
 
 func stringsToSQLObjects(vals []string) []sql.SQLObject {
@@ -350,7 +367,7 @@ func BuildGenericExemplarsQuery(req *MetricsRequest) (sql.ISelect, []string, err
 		exemplarCols[0], exemplarCols[1], exemplarCols[2],
 	)
 	groupBy := []sql.SQLObject{sql.NewRawObject("ts")}
-	resolvedByLabels := addByLabels(query, &groupBy, req.By, req.FromNS, req.ToNS, req.AttrsTable, req.GlobalAttrsJoin)
+	resolvedByLabels := addByLabels(query, &groupBy, req)
 	query.GroupBy(groupBy...).
 		OrderBy(sql.NewOrderBy(sql.NewRawObject("ts"), sql.ORDER_BY_DIRECTION_ASC))
 	return query, resolvedByLabels, nil
@@ -369,6 +386,9 @@ type CompareRequest struct {
 	BaselineToNS   int64
 	AttrsTable     string
 	TopN           int
+	// ByStart joins spans on their start time too, so each baseline row counts
+	// once, with its own attributes.
+	ByStart bool
 }
 
 // CompareResultRow is one row from the compare() query.
@@ -394,7 +414,7 @@ func BuildCompareQuery(req *CompareRequest) (sql.ISelect, error) {
 	// CTE: all_spans — the baseline spans
 	allSpansWith := sql.NewWith(
 		sql.NewSelect().
-			Select(sql.NewRawObject("trace_id"), sql.NewRawObject("span_id")).
+			Select(spanCols(req.ByStart)...).
 			From(sql.NewWithRef(req.Baseline)),
 		"all_spans")
 
@@ -405,7 +425,7 @@ func BuildCompareQuery(req *CompareRequest) (sql.ISelect, error) {
 	}
 	selectionWith := sql.NewWith(
 		sql.NewSelect().
-			Select(sql.NewRawObject("trace_id"), sql.NewRawObject("span_id")).
+			Select(spanCols(req.ByStart)...).
 			From(sql.NewWithRef(selected)),
 		"selection")
 
@@ -418,6 +438,12 @@ func BuildCompareQuery(req *CompareRequest) (sql.ISelect, error) {
 		AndWhere(attrsWindow)
 	attrsSubWith := sql.NewWith(attrsSubquery, "attrs_sub")
 
+	// A row of a lone selector counts once, however many selected rows equal it.
+	selectionJoin := "LEFT"
+	if req.ByStart {
+		selectionJoin = "LEFT ANY"
+	}
+
 	// CTE: counted — enumerate attrs, classify, count
 	countedQuery := sql.NewSelect().
 		Select(
@@ -429,17 +455,11 @@ func BuildCompareQuery(req *CompareRequest) (sql.ISelect, error) {
 		From(sql.NewCol(sql.NewWithRef(allSpansWith), "asp")).
 		AddJoin(sql.NewJoin("INNER",
 			sql.NewCol(sql.NewWithRef(attrsSubWith), "attrs"),
-			sql.And(
-				sql.Eq(sql.NewRawObject("asp.trace_id"), sql.NewRawObject("attrs.trace_id")),
-				sql.Eq(sql.NewRawObject("asp.span_id"), sql.NewRawObject("attrs.span_id")),
-			),
+			sameSpan("asp", "attrs", req.ByStart),
 		)).
-		AddJoin(sql.NewJoin("LEFT",
+		AddJoin(sql.NewJoin(selectionJoin,
 			sql.NewCol(sql.NewWithRef(selectionWith), "sel"),
-			sql.And(
-				sql.Eq(sql.NewRawObject("asp.trace_id"), sql.NewRawObject("sel.trace_id")),
-				sql.Eq(sql.NewRawObject("asp.span_id"), sql.NewRawObject("sel.span_id")),
-			),
+			sameSpan("asp", "sel", req.ByStart),
 		)).
 		GroupBy(sql.NewRawObject("attr_key"), sql.NewRawObject("attr_val")).
 		AndHaving(sql.Or(
