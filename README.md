@@ -207,6 +207,10 @@ differs:
 - `with(sample=f)` keeps a deterministic hash sample: queries that relate
   spans across a trace sample whole traces by trace ID, other queries sample
   spans by span ID. Tempo keeps one item in N with a counter.
+- Sampled metrics are scaled up by `1/f`: counts, sums, histogram bucket
+  counts and `compare()` counts. `min_over_time`, `max_over_time`,
+  `avg_over_time` and `quantile_over_time` are not scaled. Tempo scales by
+  the sampling ratio it observes, so values can differ slightly.
 - `with(exemplars=N)` caps exemplars per series, spread over the buckets that
   have one. Tempo applies the cap per query evaluator.
 
