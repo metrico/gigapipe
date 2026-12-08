@@ -14,9 +14,11 @@ type SpanRead func() sql.ISelect
 type ReadBuild func(read SpanRead, cluster bool) (sql.ISelect, error)
 
 // ReadsRows reports whether m finds its spans in the traces rows alone: a lone
-// selector whose filter reads no attribute key.
+// selector whose filter reads no attribute key and no nested-set field, of a
+// function that reads no nested-set field.
 func (m *MetricsPlan) ReadsRows() bool {
-	return m.spans != nil && m.spans.OnePass != nil
+	return m.spans != nil && m.spans.OnePass != nil && m.spans.OnePass.Attrs == nil &&
+		len(m.spans.NestedSet) == 0 && len(m.spans.OnePass.NestedSet) == 0
 }
 
 // OverRows is a statement built by build over the traces rows m's filter holds
@@ -32,7 +34,7 @@ type storedRows struct {
 }
 
 func (s *storedRows) Process(ctx *shared.PlannerContext) (sql.ISelect, error) {
-	filter, err := rowCond(s.filter, "main")
+	filter, err := rowCond(s.filter, "main", nil, nil)
 	if err != nil {
 		return nil, err
 	}

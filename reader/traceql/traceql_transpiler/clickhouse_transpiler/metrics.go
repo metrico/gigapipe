@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/metrico/qryn/v5/reader/logql/logql_transpiler/shared"
@@ -13,8 +14,8 @@ import (
 )
 
 // MetricsBuild builds a metrics query reading spans, a CTE with one row per
-// span the metrics function counts: trace_id, span_id, timestamp_ns,
-// duration_ns, name and service_name.
+// span: trace_id, span_id, timestamp_ns, duration_ns, name, service_name and
+// the MetricsNestedSetColumn of each nested-set field the function reads.
 type MetricsBuild func(spans *sql.With) (sql.ISelect, error)
 
 // CompareBuild builds compare() from two CTEs shaped like MetricsBuild's:
@@ -43,7 +44,7 @@ func PlanMetrics(query *traceql_ir.Query, build MetricsBuild) (*MetricsPlan, err
 	if err != nil {
 		return nil, err
 	}
-	spans := &metricsSpansPlanner{Result: result, Prefix: p.getPrefix()}
+	spans := &metricsSpansPlanner{Result: result, Prefix: p.getPrefix(), NestedSet: metricsNestedSet(query.Metrics)}
 	if !query.NeedsWholeTrace() {
 		spans.OnePass = onePassOf(&query.Pipeline)
 	}
@@ -141,12 +142,29 @@ func sampled(ctx *shared.PlannerContext, sample sql.SQLCondition) *shared.Planne
 	return &res
 }
 
+// metricsNestedSet lists the stored columns of the nested-set fields fn reads
+// as its argument or by-labels, each once; none without fn.
+func metricsNestedSet(fn *traceql_ir.MetricsFn) []nestedSetCol {
+	if fn == nil {
+		return nil
+	}
+	var cols []nestedSetCol
+	for _, f := range append([]string{fn.Attr}, fn.By...) {
+		if col, ok := nestedSetCols[f]; ok && !slices.Contains(cols, col) {
+			cols = append(cols, col)
+		}
+	}
+	return cols
+}
+
 // metricsSpansPlanner reads the traces rows of the spans of OnePass, or else
-// of Result, an evaluated pipeline, as MetricsBuild reads.
+// of Result, an evaluated pipeline, as MetricsBuild reads, with the stored
+// values of the NestedSet columns.
 type metricsSpansPlanner struct {
-	Result  shared.SQLRequestPlanner
-	OnePass *onePassRead
-	Prefix  string
+	Result    shared.SQLRequestPlanner
+	OnePass   *onePassRead
+	Prefix    string
+	NestedSet []nestedSetCol
 }
 
 func (m *metricsSpansPlanner) Process(ctx *shared.PlannerContext) (sql.ISelect, error) {
@@ -157,7 +175,20 @@ func (m *metricsSpansPlanner) Process(ctx *shared.PlannerContext) (sql.ISelect, 
 	if err != nil {
 		return nil, err
 	}
-	return keepResultSpans(ctx, metricsTracesRead(ctx).With(withResult, withIds), withIds, "traces"), nil
+	spans := keepResultSpans(ctx, metricsTracesRead(ctx), withIds, "traces")
+	if len(m.NestedSet) == 0 {
+		return spans.With(withResult, withIds), nil
+	}
+	withSpans := sql.NewWith(spans, m.Prefix+"metrics_traces")
+	s := withSpans.GetAlias()
+	ns := joinNestedSet(ctx, m.NestedSet, traceIdsOf(withIds), sql.NewWithRef(withIds), s,
+		m.Prefix+"metrics_nested_set", nestedSetCol.metrics)
+	cols := columnsOf(s, "trace_id", "span_id", "timestamp_ns", "duration_ns", "name", "service_name")
+	return sql.NewSelect().
+		With(withResult, withIds, withSpans, ns.with).
+		Select(append(cols, ns.cols...)...).
+		From(sql.NewWithRef(withSpans)).
+		Join(ns.join), nil
 }
 
 // keepResultSpans keeps the rows of sel, a read of the table aliased table,

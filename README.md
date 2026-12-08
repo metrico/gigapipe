@@ -173,14 +173,49 @@ trace, whenever those spans started. A long-running root that started before
 
 Search and metrics are also served under the `/tempo` prefix.
 
-- `spss` (spans per spanset) is the number of spans listed per spanset,
-  newest first. It defaults to 3. A value that isn't a positive integer is
-  rejected with `invalid spss: must be a positive number`.
+- `spss` (spans per spanset) is the number of spans listed per spanset. It
+  defaults to 3. A value that isn't a positive integer is rejected with
+  `invalid spss: must be a positive number`.
+- Each spanset lists its `spss` earliest-starting spans, earliest first, ties by
+  span id.
 - `matched` is the number of spans the spanset matched, even when `spss`
   lists fewer.
 - `limit` counts traces that satisfy the whole query.
 - No cap applies to the spans a query evaluates. ClickHouse memory limits
   apply.
+- `durationNanos` is always the span duration in nanoseconds.
+- Listed spans carry the attributes and intrinsics the query's spanset filters
+  `{...}` read, as if they were added to a `select()`. Metrics and autocomplete
+  are unaffected.
+
+#### Nested-set intrinsics
+
+`nestedSetLeft`, `nestedSetRight` and `nestedSetParent` describe a span's place
+in its trace's tree. They are ints, accepted in spanset filters, field
+expressions, `select()`, `by()`, aggregates, and metrics `by (...)` and
+`*_over_time()` arguments, and returned as `intValue`. A background numberer
+stores them; see [The numberer](docs/configuration.md#the-numberer).
+
+```
+{ nestedSetParent < 0 } | select(nestedSetLeft, nestedSetRight)
+{ nestedSetRight - nestedSetLeft > 1 }
+```
+
+- A depth-first walk numbers each trace from 1, with one counter across all
+  roots. A span's descendants have their `nestedSetLeft` inside the span's
+  `[nestedSetLeft, nestedSetRight]`, and a leaf has
+  `nestedSetRight = nestedSetLeft + 1`.
+- `nestedSetParent` is the parent's `nestedSetLeft`. Roots hold `-1`.
+- Spans that can't reach a root (a missing parent, a cycle, a trace without a
+  root) read `0`/`0`/`0`.
+- Siblings, and the roots of a trace, are numbered by start time, then span id.
+- Spans sharing a span id form one node, placed by the earliest-starting copy.
+  Every copy reports that node's values.
+- A span not numbered yet reads `0`/`0`/`0`. `{ nestedSetParent < 0 }` and
+  `{ nestedSetParent = -1 }` find roots through the span's parent id, so they
+  match the roots of every trace, numbered or not.
+- Structural operators never read the stored values; they resolve the tree at
+  query time.
 
 #### Differences from Tempo
 
@@ -213,6 +248,17 @@ differs:
   the sampling ratio it observes, so values can differ slightly.
 - `with(exemplars=N)` caps exemplars per series, spread over the buckets that
   have one. Tempo applies the cap per query evaluator.
+- Each spanset lists its `spss` earliest-starting spans. Tempo lists the first
+  spans in its storage order.
+- Nested-set values are computed after ingestion: a trace reads `0`/`0`/`0`
+  until the numberer has numbered it, about 15s after its last span with the
+  defaults.
+- Nested-set siblings are numbered by start time, then span id. Tempo numbers
+  them in its storage order, so the absolute values can differ.
+- Spans sharing a span id form one nested-set node, placed by the
+  earliest-starting copy. Tempo matches two copies by kind.
+- Every numbering pass renumbers whole traces, so merged traces keep no stale
+  numbers, as they can in Tempo.
 
 <br>
 

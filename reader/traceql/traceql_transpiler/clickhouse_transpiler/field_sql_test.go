@@ -103,7 +103,7 @@ func TestSpanScopedIntrinsics(t *testing.T) {
 }
 
 func TestSelectSpanScopedIntrinsics(t *testing.T) {
-	keys, err := selectedKeys(mustParseQuery(t, `{} | select(span:status, span:kind, span:statusMessage)`))
+	keys, err := spanValueKeys(mustParseQuery(t, `{} | select(span:status, span:kind, span:statusMessage)`))
 	require.NoError(t, err)
 	require.Equal(t, []string{"status", "kind", "statusMessage"}, keys)
 }

@@ -25,6 +25,9 @@ var plainSearchQueries = []string{
 	`count() > 1`,
 	`{.a = 1} | count() > 1 | avg(duration) > 1ms | max(.b) < 3`,
 	`{nestedSetParent < 0 && .a = 1}`,
+	`{nestedSetParent < 0}`,
+	`{nestedSetRight - nestedSetLeft = 1 && .a = 1}`,
+	`{.a = 1} | by(nestedSetParent) | max(nestedSetLeft) > 1`,
 	`{.a = .b}`,
 	`{!(.a = 1) || duration > 100}`,
 	`{duration * 2 > 1s}`,
@@ -57,15 +60,17 @@ var searchQueries = append(append([]string{}, plainSearchQueries...), structural
 
 func testPlannerContext(spss int64) *shared.PlannerContext {
 	return &shared.PlannerContext{
-		From:                 time.Unix(86390, 0).UTC(),
-		To:                   time.Unix(86410, 0).UTC(),
-		Limit:                5,
-		SpansPerSpanSet:      spss,
-		TracesAttrsTable:     "tempo_traces_attrs_gin",
-		TracesAttrsDistTable: "tempo_traces_attrs_gin_dist",
-		TracesTable:          "tempo_traces",
-		TracesDistTable:      "tempo_traces_dist",
-		VersionInfo:          map[string]int64{dbversion.CapStructuralQueries: 0},
+		From:                     time.Unix(86390, 0).UTC(),
+		To:                       time.Unix(86410, 0).UTC(),
+		Limit:                    5,
+		SpansPerSpanSet:          spss,
+		TracesAttrsTable:         "tempo_traces_attrs_gin",
+		TracesAttrsDistTable:     "tempo_traces_attrs_gin_dist",
+		TracesTable:              "tempo_traces",
+		TracesDistTable:          "tempo_traces_dist",
+		TracesNestedSetTable:     "tempo_traces_nested_set",
+		TracesNestedSetDistTable: "tempo_traces_nested_set_dist",
+		VersionInfo:              map[string]int64{dbversion.CapStructuralQueries: 0},
 	}
 }
 
