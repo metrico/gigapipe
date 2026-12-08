@@ -9,6 +9,7 @@ import (
 	"github.com/metrico/qryn/v5/reader/logql/logql_transpiler/shared"
 	traceql_ir "github.com/metrico/qryn/v5/reader/traceql/traceql_ir"
 	dbversion "github.com/metrico/qryn/v5/reader/utils/dbVersion"
+	sql "github.com/metrico/qryn/v5/reader/utils/sql_select"
 )
 
 var plainSearchQueries = []string{
@@ -118,6 +119,32 @@ func TestSearchCapsAndLimitsAfterEvaluation(t *testing.T) {
 			switch expr.(type) {
 			case *IndexLimitPlanner, *TracesDataPlanner, *SearchSpansetPlanner:
 				t.Errorf("expression planner is %T", expr)
+			}
+		})
+	}
+}
+
+func TestSearchRendersNumberLiterals(t *testing.T) {
+	for _, tc := range []struct{ query, want string }{
+		{`{ .foo = .95 }`, `0.950000`},
+		{`{ .foo = -.5 }`, `-0.500000`},
+		{`{ .foo = 5. }`, `5.000000`},
+		{`{ .foo = 1e3 }`, `1000.000000`},
+		{`{ duration > .5s }`, `duration) > (500000000)`},
+		{`{ duration > 5.s }`, `duration) > (5000000000)`},
+		{`{} | count() > -.5`, `-0.5`},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			req, err := planSearch(t, tc.query).Process(testPlannerContext(7))
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := req.String(sql.DefaultCtx())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(res, tc.want) {
+				t.Errorf("want %s in %s", tc.want, res)
 			}
 		})
 	}
