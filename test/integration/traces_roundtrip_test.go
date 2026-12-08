@@ -417,6 +417,12 @@ func normalizeSearch(t *testing.T, raw []byte, run string, start time.Time, trac
 		for i := range s.Spans {
 			s.Spans[i].SpanID = rename(s.Spans[i].SpanID)
 			s.Spans[i].StartTimeUnixNano = offset(s.Spans[i].StartTimeUnixNano)
+			// Spans echo the run label the query filters on, with this run's value.
+			for _, a := range s.Spans[i].Attributes {
+				if v, ok := a.(map[string]any)["value"].(map[string]any); ok && v["stringValue"] == run {
+					v["stringValue"] = "<run>"
+				}
+			}
 		}
 		sort.Slice(s.Spans, func(i, j int) bool { return s.Spans[i].SpanID < s.Spans[j].SpanID })
 		return s
