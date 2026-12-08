@@ -1,7 +1,9 @@
 package traceql_ir
 
 import (
+	"regexp"
 	"strings"
+	"time"
 
 	traceql_parser "github.com/metrico/qryn/v5/reader/traceql/traceql_parser"
 )
@@ -20,10 +22,11 @@ type Attribute struct {
 }
 
 // Static is a literal as written. A number is an integer or a float; strings
-// keep their quotes.
+// keep their quotes. Duration is the parsed value of a duration literal.
 type Static struct {
-	Kind ValueKind
-	Text string
+	Kind     ValueKind
+	Text     string
+	Duration time.Duration
 }
 
 // Unquote returns the content of a quoted string literal.
@@ -56,7 +59,36 @@ func (*BinaryOp) isFieldExpr()  {}
 func (*UnaryOp) isFieldExpr()   {}
 func (*NilTest) isFieldExpr()   {}
 
-func (a *Attribute) String() string { return a.Name }
+// String is the attribute as a query writes it; see QueryName.
+func (a *Attribute) String() string { return QueryName(a.Name) }
+
+// bareDotName and bareScopedName match the part after a scope that a query can
+// write without quotes, after "." and after "span." or "resource.".
+var (
+	bareDotName    = regexp.MustCompile(`^[a-zA-Z_][.:a-zA-Z0-9_-]*$`)
+	bareScopedName = regexp.MustCompile(`^[.:a-zA-Z0-9_-]+$`)
+)
+
+// QueryName writes the attribute name as a query would: a scoped name whose
+// key can't be written bare gets the key quoted, with " and \ escaped, so the
+// result parses back to the same attribute. Other names are unchanged.
+func QueryName(name string) string {
+	for _, scope := range []string{"span.", "resource.", "."} {
+		key, ok := strings.CutPrefix(name, scope)
+		if !ok {
+			continue
+		}
+		bare := bareScopedName
+		if scope == "." {
+			bare = bareDotName
+		}
+		if bare.MatchString(key) {
+			return name
+		}
+		return scope + `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(key) + `"`
+	}
+	return name
+}
 
 func (s *Static) String() string { return s.Text }
 

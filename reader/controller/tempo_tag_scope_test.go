@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -59,6 +60,42 @@ func TestValuesV2StatusScope(t *testing.T) {
 			httptest.NewRequest("GET", "/api/v2/search/tag/"+tag+"/values?start=1&end=2", nil))
 		if svc.tag != want {
 			t.Errorf("%q reads key %q, want %q", tag, svc.tag, want)
+		}
+	}
+}
+
+// TestValuesV2QuotedTag: a tag written with quoted parts, as in a query, reads
+// the decoded key; an unclosed quote or a bad escape is a client error.
+func TestValuesV2QuotedTag(t *testing.T) {
+	cases := map[string]string{
+		`."5xx"`:             "5xx",
+		`span."http status"`: "http status",
+		`resource."a\"b"`:    `a"b`,
+		`span.a."b c"`:       "a.b c",
+		`."status"`:          "status",
+	}
+	for tag, want := range cases {
+		svc := &tagRecorder{}
+		ctrl := &TempoController{Service: svc}
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /api/v2/search/tag/{tag}/values", ctrl.ValuesV2)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("GET",
+			"/api/v2/search/tag/"+url.PathEscape(tag)+"/values?start=1&end=2", nil))
+		if rec.Code != http.StatusOK || svc.tag != want {
+			t.Errorf("%s: HTTP %d, reads key %q, want 200 and %q", tag, rec.Code, svc.tag, want)
+		}
+	}
+	for _, tag := range []string{`."unclosed`, `."a\x"`} {
+		svc := &tagRecorder{}
+		ctrl := &TempoController{Service: svc}
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /api/v2/search/tag/{tag}/values", ctrl.ValuesV2)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("GET",
+			"/api/v2/search/tag/"+url.PathEscape(tag)+"/values?start=1&end=2", nil))
+		if rec.Code != http.StatusBadRequest || svc.tag != "" {
+			t.Errorf("%s: HTTP %d, read key %q, want 400 and no read", tag, rec.Code, svc.tag)
 		}
 	}
 }
