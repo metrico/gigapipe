@@ -66,7 +66,6 @@ func GetLabelsGetterPlugin() *LabelsGetterPlugin {
 }
 
 // InitIndexPlannerPlugin: see AttrlessConditionPlannerPlugin for the reads it doesn't cover.
-// With ctx.TracesByStart its rows are grouped by timestamp_ns too.
 type InitIndexPlannerPlugin func() shared.SQLRequestPlanner
 
 var initIndexPlannerPlugin *InitIndexPlannerPlugin

@@ -154,24 +154,6 @@ GET /api/metrics/query_range?q={span.http.status_code=200}&since=1h&step=1m
 
 This query calculates span counts for successful HTTP requests over the last hour with 1-minute resolution.
 
-#### Spans stored as several rows
-
-One span ID can be stored as several rows: the client and server halves of a
-Zipkin shared span, or a span that was sent again. Metrics over a lone
-selector, such as `{ kind = server } | rate()`, count each stored row that
-passes the filter, with that row's duration and labels. `compare()` follows
-the same rule. A span that was sent again counts again.
-
-- Attributes are matched to a row by span ID and start time. Different rows of
-  one span ID with the same start time share their attributes, so an attribute
-  filter that holds for one of them counts both. For such rows, a duration
-  condition can also miss a row when combined with an attribute filter, and
-  select both rows in `compare()`.
-- Metrics over any other query, such as `{ } > { kind = server } | rate()` or
-  `{ } | count() > 1 | rate()`, count every row of a matching span ID. Their
-  `by` labels and `compare()` match attributes by span ID only, so these can
-  come from another row, and `compare()` can count a row more than once.
-
 #### Time range
 
 A span is in range when it **starts** in `(from, to]`: a span starting exactly

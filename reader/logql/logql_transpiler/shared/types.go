@@ -108,10 +108,6 @@ type PlannerContext struct {
 	// TracesSample, when set, keeps the sampled rows of every TraceQL
 	// operand read.
 	TracesSample sql.SQLCondition
-
-	// TracesByStart keeps the rows of one span id with different start times
-	// apart in a lone TraceQL selector's reads.
-	TracesByStart bool
 }
 
 func (p *PlannerContext) Id() int {

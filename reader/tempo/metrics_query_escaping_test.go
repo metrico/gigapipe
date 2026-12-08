@@ -12,7 +12,7 @@ import (
 
 func TestByLabelIsEscaped(t *testing.T) {
 	window := sql.Eq(sql.NewRawObject("1"), sql.NewRawObject("1"))
-	with, _ := buildByPivotCTE([]string{`span.a\'b`}, window, "attrs", false)
+	with, _ := buildByPivotCTE([]string{`span.a\'b`}, window, "attrs")
 	got := render(t, with.GetQuery())
 	if want := `anyIf(val, key = 'a\\\'b')`; !strings.Contains(got, want) {
 		t.Fatalf("want %s in:\n%s", want, got)

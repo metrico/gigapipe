@@ -194,14 +194,11 @@ func intrinsicFilter(ctx *shared.PlannerContext, spans *sql.With) sql.SQLConditi
 		return nil
 	}
 	intrinsic := sql.NewSelect().
-		Select(spanKey(ctx, "traces")...).
+		Select(sql.NewRawObject("traces.trace_id"), sql.NewRawObject("traces.span_id")).
 		From(sql.NewSimpleCol(tracesTable(ctx), "traces")).
 		AndWhere(inSubquery(ctx, sql.NewRawObject("traces.trace_id"),
 			sql.NewSelect().Select(sql.NewRawObject("trace_id")).From(sql.NewWithRef(spans)))).
 		AndWhere(ctx.TracesIntrinsicWhere...)
-	span := fmt.Sprintf("%[1]s.trace_id, %[1]s.span_id", spans.GetAlias())
-	if ctx.TracesByStart {
-		span += ", " + spans.GetAlias() + ".timestamp_ns"
-	}
-	return sql.NewIn(sql.NewRawObject("("+span+")"), intrinsic)
+	alias := spans.GetAlias()
+	return sql.NewIn(sql.NewRawObject(fmt.Sprintf("(%s.trace_id, %s.span_id)", alias, alias)), intrinsic)
 }

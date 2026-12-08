@@ -36,7 +36,7 @@ func (t *TempoService) MetricsQueryRange(ctx context.Context, req *model.Metrics
 		return executeHistogramRange(tq, req, planCtx)
 	}
 
-	mreq := metricsRequest(tq, req, planCtx)
+	mreq := metricsRequest(metricsFn, req, planCtx)
 	var resolvedByLabels []string
 	plan, err := clickhouse_transpiler.PlanMetrics(tq, func(spans *sql.With) (sql.ISelect, error) {
 		query, byLabels, err := tempo.BuildMetricsRangeQuery(over(mreq, spans))
@@ -291,7 +291,7 @@ func (t *TempoService) MetricsQueryInstant(ctx context.Context, req *model.Metri
 		return &model.MetricsQueryInstantResponse{Series: []model.MetricsInstantSeries{}}, nil
 	}
 
-	mreq := metricsRequest(tq, req, planCtx)
+	mreq := metricsRequest(metricsFn, req, planCtx)
 	var resolvedByLabels []string
 	plan, err := clickhouse_transpiler.PlanMetrics(tq, func(spans *sql.With) (sql.ISelect, error) {
 		query, byLabels, err := tempo.BuildMetricsInstantQuery(over(mreq, spans))
@@ -373,9 +373,8 @@ func (t *TempoService) metricsPlannerContext(ctx context.Context, req *model.Met
 	return tq, planCtx, nil
 }
 
-// metricsRequest is the metrics request of tq over the planner context's range.
-func metricsRequest(tq *traceql_ir.Query, req *model.MetricsQueryRequest, planCtx *shared.PlannerContext) tempo.MetricsRequest {
-	fn := tq.Metrics
+// metricsRequest is the metrics request of fn over the planner context's range.
+func metricsRequest(fn *traceql_ir.MetricsFn, req *model.MetricsQueryRequest, planCtx *shared.PlannerContext) tempo.MetricsRequest {
 	return tempo.MetricsRequest{
 		Fn:         fn.Fn,
 		Attr:       fn.Attr,
@@ -385,7 +384,6 @@ func metricsRequest(tq *traceql_ir.Query, req *model.MetricsQueryRequest, planCt
 		ToNS:       planCtx.To.UnixNano(),
 		StepNS:     req.Step.Nanoseconds(),
 		AttrsTable: attrsTable(planCtx),
-		ByStart:    clickhouse_transpiler.LoneSelector(tq),
 	}
 }
 
@@ -432,7 +430,7 @@ func executeHistogramRange(
 	req *model.MetricsQueryRequest,
 	planCtx *shared.PlannerContext,
 ) (*model.MetricsQueryRangeResponse, error) {
-	mreq := metricsRequest(tq, req, planCtx)
+	mreq := metricsRequest(tq.Metrics, req, planCtx)
 	plan, err := clickhouse_transpiler.PlanMetrics(tq, func(spans *sql.With) (sql.ISelect, error) {
 		return tempo.BuildHistogramRangeQuery(over(mreq, spans))
 	})
@@ -681,7 +679,7 @@ func executeCompareInstant(
 
 // queryCompare runs the compare() query of tq, passing each row to add.
 func queryCompare(tq *traceql_ir.Query, planCtx *shared.PlannerContext, add func(tempo.CompareResultRow)) error {
-	creq := compareRequest(tq, planCtx)
+	creq := compareRequest(tq.Metrics, planCtx)
 	var selection traceql_ir.FieldExpr
 	if tq.Metrics.Compare != nil {
 		selection = tq.Metrics.Compare.Filter
@@ -705,18 +703,17 @@ func queryCompare(tq *traceql_ir.Query, planCtx *shared.PlannerContext, add func
 	})
 }
 
-// compareRequest is the compare() request of tq over the planner context's
+// compareRequest is the compare() request of fn over the planner context's
 // range. The baseline window defaults to that range.
-func compareRequest(tq *traceql_ir.Query, planCtx *shared.PlannerContext) tempo.CompareRequest {
+func compareRequest(fn *traceql_ir.MetricsFn, planCtx *shared.PlannerContext) tempo.CompareRequest {
 	res := tempo.CompareRequest{
 		FromNS:         planCtx.From.UnixNano(),
 		ToNS:           planCtx.To.UnixNano(),
 		BaselineFromNS: planCtx.From.UnixNano(),
 		BaselineToNS:   planCtx.To.UnixNano(),
 		AttrsTable:     attrsTable(planCtx),
-		ByStart:        clickhouse_transpiler.LoneSelector(tq),
 	}
-	if c := tq.Metrics.Compare; c != nil {
+	if c := fn.Compare; c != nil {
 		res.TopN = c.Count
 		if c.BaselineFrom != nil && *c.BaselineFrom > 0 {
 			res.BaselineFromNS = *c.BaselineFrom

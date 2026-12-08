@@ -14,7 +14,7 @@ import (
 // lacking all the keys it reads reads this one too.
 const anchorKey = "name"
 
-// fieldPivot reads one row per span (see spanKey) starting in range: trace_id, span_id,
+// fieldPivot reads one row per span starting in range: trace_id, span_id,
 // timestamp_ns, duration and one column per attribute key, NULL when the span
 // lacks it. With no keys it reads the traces table.
 type fieldPivot struct {
@@ -42,16 +42,16 @@ func (p *fieldPivot) spans(ctx *shared.PlannerContext) sql.ISelect {
 			Select(
 				sql.NewSimpleCol("traces.trace_id", "trace_id"),
 				sql.NewSimpleCol("traces.span_id", "span_id"),
-				sql.NewSimpleCol(spanStart(ctx, "traces"), "timestamp_ns"),
+				sql.NewSimpleCol("any(traces.timestamp_ns)", "timestamp_ns"),
 				sql.NewSimpleCol("any(traces.duration_ns)", "duration")).
 			From(sql.NewSimpleCol(tracesTable(ctx), "traces")).
 			AndWhere(tsFrom, tsTo).
-			GroupBy(spanKey(ctx, "traces")...)
+			GroupBy(sql.NewRawObject("traces.trace_id"), sql.NewRawObject("traces.span_id"))
 	}
 	cols := []sql.SQLObject{
 		sql.NewSimpleCol("traces_idx.trace_id", "trace_id"),
 		sql.NewSimpleCol("traces_idx.span_id", "span_id"),
-		sql.NewSimpleCol(spanStart(ctx, "traces_idx"), "timestamp_ns"),
+		sql.NewSimpleCol("any(traces_idx.timestamp_ns)", "timestamp_ns"),
 		sql.NewSimpleCol("any(traces_idx.duration)", "duration"),
 	}
 	for _, k := range p.keys {
@@ -62,7 +62,7 @@ func (p *fieldPivot) spans(ctx *shared.PlannerContext) sql.ISelect {
 		Select(cols...).
 		From(sql.NewSimpleCol(attrsTable(ctx), "traces_idx")).
 		AndWhere(p.attrsWhere(ctx)...).
-		GroupBy(spanKey(ctx, "traces_idx")...)
+		GroupBy(sql.NewRawObject("traces_idx.trace_id"), sql.NewRawObject("traces_idx.span_id"))
 }
 
 // attrsWhere selects the attribute rows of the pivot's keys in range.
