@@ -43,10 +43,7 @@ func PlanMetrics(query *traceql_ir.Query, build MetricsBuild) (*MetricsPlan, err
 	if err != nil {
 		return nil, err
 	}
-	spans := &metricsSpansPlanner{Result: result, Prefix: p.getPrefix()}
-	if !query.NeedsWholeTrace() {
-		spans.OnePass = onePassOf(&query.Pipeline)
-	}
+	spans := p.metricsSpans(&query.Pipeline, result)
 	plan := &MetricsPlan{spans: spans, sample: sampleFilter(query), mainSample: sampleOf(query, "main."),
 		gate: p.structuralGate}
 	plan.Metrics, err = plan.Over(build)
@@ -73,10 +70,7 @@ func PlanCompare(query *traceql_ir.Query, selection traceql_ir.FieldExpr,
 	if err != nil {
 		return nil, err
 	}
-	baseline := &metricsSpansPlanner{Result: result, Prefix: p.getPrefix()}
-	if !query.NeedsWholeTrace() {
-		baseline.OnePass = onePassOf(&query.Pipeline)
-	}
+	baseline := p.metricsSpans(&query.Pipeline, result)
 	res := &comparePlanner{Baseline: baseline, BaselineFrom: baselineFrom, BaselineTo: baselineTo,
 		Sample: sampleFilter(query), Build: build}
 	if selection != nil {
@@ -89,7 +83,7 @@ func PlanCompare(query *traceql_ir.Query, selection traceql_ir.FieldExpr,
 			Prefix: p.getPrefix(),
 		}
 		selector := &traceql_ir.Pipeline{Elements: []traceql_ir.Element{&traceql_ir.Selector{Filter: selection}}}
-		res.Selection = &metricsSpansPlanner{Result: filter, OnePass: onePassOf(selector), Prefix: p.getPrefix()}
+		res.Selection = p.metricsSpans(selector, filter)
 	}
 	return &MetricsPlan{Metrics: p.structuralGate(res)}, nil
 }
@@ -135,7 +129,19 @@ func sampled(ctx *shared.PlannerContext, sample sql.SQLCondition) *shared.Planne
 type metricsSpansPlanner struct {
 	Result  shared.SQLRequestPlanner
 	OnePass *onePassRead
-	Prefix  string
+	// RowFilter, when set, keeps the rows of Result's spans it holds for.
+	RowFilter traceql_ir.FieldExpr
+	Prefix    string
+}
+
+// metricsSpans plans the metrics spans of pipeline, which result evaluates.
+func (p *planner) metricsSpans(pipeline *traceql_ir.Pipeline, result shared.SQLRequestPlanner) *metricsSpansPlanner {
+	return &metricsSpansPlanner{
+		Result:    result,
+		OnePass:   onePassOf(pipeline),
+		RowFilter: rowFilterOf(pipeline),
+		Prefix:    p.getPrefix(),
+	}
 }
 
 func (m *metricsSpansPlanner) Process(ctx *shared.PlannerContext) (sql.ISelect, error) {
@@ -146,7 +152,15 @@ func (m *metricsSpansPlanner) Process(ctx *shared.PlannerContext) (sql.ISelect, 
 	if err != nil {
 		return nil, err
 	}
-	return keepResultSpans(ctx, metricsTracesRead(ctx).With(withResult, withIds), withIds, "traces"), nil
+	filter, err := rowCond(m.RowFilter, "traces")
+	if err != nil {
+		return nil, err
+	}
+	rows := metricsTracesRead(ctx).With(withResult, withIds)
+	if filter != nil {
+		rows.AndWhere(filter)
+	}
+	return keepResultSpans(ctx, rows, withIds, "traces"), nil
 }
 
 // keepResultSpans keeps the rows of sel, a read of the table aliased table,

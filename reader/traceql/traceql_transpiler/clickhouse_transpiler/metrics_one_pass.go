@@ -13,9 +13,25 @@ type onePassRead struct {
 }
 
 // onePassOf is the one-pass read of pipeline, or nil when its spans are those
-// of its evaluated result. Select and coalesce stages keep the spans they get,
-// so they don't decide the read.
+// of its evaluated result.
 func onePassOf(pipeline *traceql_ir.Pipeline) *onePassRead {
+	filter, ok := loneFilter(pipeline)
+	if !ok {
+		return nil
+	}
+	if filter == nil {
+		return &onePassRead{}
+	}
+	// A filter over no attribute key runs on the read itself.
+	if keys, err := fieldKeys(filter); err == nil && len(keys) == 0 {
+		return &onePassRead{Filter: filter}
+	}
+	return nil
+}
+
+// loneFilter is the filter of a pipeline that is a lone selector, nil for
+// `{}`. Select and coalesce stages keep the spans they get, so they don't count.
+func loneFilter(pipeline *traceql_ir.Pipeline) (filter traceql_ir.FieldExpr, ok bool) {
 	filters := &traceql_ir.Pipeline{}
 	for _, e := range pipeline.Elements {
 		switch e.(type) {
@@ -25,20 +41,45 @@ func onePassOf(pipeline *traceql_ir.Pipeline) *onePassRead {
 		}
 	}
 	if len(filters.Elements) == 0 {
-		return &onePassRead{}
+		return nil, true
 	}
 	selector, ok := loneSelector(filters)
 	if !ok {
+		return nil, false
+	}
+	return selector.Filter, true
+}
+
+// rowFilterOf is what the filter of a lone selector requires of each traces
+// row, or nil when that is nothing or pipeline is no lone selector.
+func rowFilterOf(pipeline *traceql_ir.Pipeline) traceql_ir.FieldExpr {
+	filter, ok := loneFilter(pipeline)
+	if !ok || filter == nil {
 		return nil
 	}
-	if selector.Filter == nil {
-		return &onePassRead{}
+	return rowPart(filter)
+}
+
+// rowPart is a condition over no attribute key that holds wherever e does, or
+// nil when it finds none: it looks inside && and || only.
+func rowPart(e traceql_ir.FieldExpr) traceql_ir.FieldExpr {
+	op, ok := e.(*traceql_ir.BinaryOp)
+	if !ok || !traceql_ir.IsLogical(op.Op) {
+		if keys, err := fieldKeys(e); err == nil && len(keys) == 0 {
+			return e
+		}
+		return nil
 	}
-	// A filter over no attribute key runs on the read itself.
-	if keys, err := fieldKeys(selector.Filter); err == nil && len(keys) == 0 {
-		return &onePassRead{Filter: selector.Filter}
+	lhs, rhs := rowPart(op.LHS), rowPart(op.RHS)
+	switch {
+	case lhs != nil && rhs != nil:
+		return &traceql_ir.BinaryOp{Op: op.Op, LHS: lhs, RHS: rhs}
+	case op.Op == "||":
+		return nil
+	case lhs != nil:
+		return lhs
 	}
-	return nil
+	return rhs
 }
 
 // onePass reads the spans of m.OnePass over ctx's traces table.
