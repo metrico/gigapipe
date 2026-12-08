@@ -17,11 +17,11 @@
  },
  "count_over_time({job=\"a\"} [1h]) @ range/300s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "2b2463125ef77008ce5aeeefad5e062f6494b364c3436b6a986576850500e4d1"
+  "sql_sha256": "8fbb8540dc83a3f47d4e2b102f5e5a995502bd6b25bf98827bcc20b11fdc7a09"
  },
  "count_over_time({job=\"a\"} [1h]) @ range/300s+60": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "b39ff425726fa4458548cfd6cdfc104e866107b9541c0c574578f5d2e8692efa"
+  "sql_sha256": "59a309840d1ac409af73ee830ab4817bef985489a5588b29cc27a10e4a796dc6"
  },
  "count_over_time({job=\"a\"} [1h]) @ range/300s/nom15s": {
   "root": "*logql_transpiler.GridPlanner",
@@ -29,15 +29,15 @@
  },
  "count_over_time({job=\"a\"} [1h]) @ range/300s/sc=12h": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "65cff9bc1a3b4e1ad80877383df2991459857da9198d4a198d2b66388f9e5a62"
+  "sql_sha256": "43b720b59974be1c04af44acc6e4f3ad692662e5c815ee2a8a7cbb7884a53d4f"
  },
  "count_over_time({job=\"a\"} [1h]) @ range/3600s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "155aa3eb3eb67566b41bda5bf80392adc89ca42b7a5a7776499a968e344a55be"
+  "sql_sha256": "45f1dbc654006013550b12d3c2e662ad429525a74154498a18ce8d5614f5913e"
  },
  "count_over_time({job=\"a\"} [1h]) @ range/60s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "3eea954f145fc5a8aea44679d04de50f80109a7afd211ec51b7b5f9b67cb87a1"
+  "sql_sha256": "c5e9f688b79c3ba626746e9f1711273c2ba2645b1664a4707e81d36a6d5ed371"
  },
  "count_over_time({job=\"a\"} [1h]) @ range/60s+60/nom15s": {
   "root": "*logql_transpiler.GridPlanner",
@@ -45,15 +45,15 @@
  },
  "count_over_time({job=\"a\"} [1h]) @ range/60s/sc=0": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "74d50be928f70fc57d107e084b24176bc9dea317db9aba80653992dbbf6343b7"
+  "sql_sha256": "d17ce8ea6cfad12df0f65b7d4fb376c4eede1cd07b9875952a62e07a4ba44da1"
  },
  "count_over_time({job=\"a\"} [1h]) @ range/7200s+4020": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "4cac625ce09d72fcac0867763d1a0d43bfa8d4616daef2a88d5c36ef9c6e9d48"
+  "sql_sha256": "efec4c9a1522035ac67b1971ebb69428ab8303c80ac0823bef9644f6bdd87b54"
  },
  "count_over_time({job=\"a\"} [1h]) @ range/900s+720": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "74b6cd40c5b906afa3acecf349b7658655a5a16698d9345bb5a7bd635376f242"
+  "sql_sha256": "621a76cb7afcbbf7bfa7c2a9a66aabb2a21fdcba477143df188ed09f8372600b"
  },
  "count_over_time({job=\"a\"} [5m] offset 7m) @ instant": {
   "root": "*logql_transpiler.GridPlanner",
@@ -73,11 +73,11 @@
  },
  "count_over_time({job=\"a\"} [5m] offset 7m) @ range/300s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "c0e7b6b305b80a20bbaa326fa890e380a9999c1f2baa6d81ee6e88681a8e5767"
+  "sql_sha256": "9cbd7e78e45ab55b5f411f071d41380d46efb207ed8adaf93f72c93528393194"
  },
  "count_over_time({job=\"a\"} [5m] offset 7m) @ range/300s+60": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "2006587240db27bc237c4af04f5a1630bf8a7b12eff9019780828ea4a58912c3"
+  "sql_sha256": "506d5e46ddfcdceff5d9d062a8c8c9fcae83bc5cd08466e3c6b55477df3f58c2"
  },
  "count_over_time({job=\"a\"} [5m] offset 7m) @ range/300s/nom15s": {
   "root": "*logql_transpiler.GridPlanner",
@@ -85,15 +85,15 @@
  },
  "count_over_time({job=\"a\"} [5m] offset 7m) @ range/300s/sc=12h": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "f4074915ac75e468ba4834e84dae8b35859fe78e643f6742fa653725e667f530"
+  "sql_sha256": "842689fab28cd073b9c541a1ebfac658f5d29a39d2e15db9cdb21435e6481ef7"
  },
  "count_over_time({job=\"a\"} [5m] offset 7m) @ range/3600s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "7d4652bf779b70c1375033207fe28d64bd18c032bbf706c1b0d596a12f0f880f"
+  "sql_sha256": "123b5ef6c17f3289b3fbb3ec29e6dd077a27da501b7d986c0513c908382128d4"
  },
  "count_over_time({job=\"a\"} [5m] offset 7m) @ range/60s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "ac48ab45d54ea3dacab907c49fc282cf3d241a535cb534a535c3f077275c5969"
+  "sql_sha256": "301c585592294f6360bc1d9692ab3ffea366f83f7fa927d2fd74d48527085b37"
  },
  "count_over_time({job=\"a\"} [5m] offset 7m) @ range/60s+60/nom15s": {
   "root": "*logql_transpiler.GridPlanner",
@@ -101,15 +101,15 @@
  },
  "count_over_time({job=\"a\"} [5m] offset 7m) @ range/60s/sc=0": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "2be0734217a25384319d7d2de4496cfaae4d27b483bee9c9495487c0d030c41b"
+  "sql_sha256": "63796522e4209b85c3e442fb1b3533dec8f78a5506d4694a1212c501b97d244f"
  },
  "count_over_time({job=\"a\"} [5m] offset 7m) @ range/7200s+4020": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "bc1ad068330961b63cbdeda96b45cbe6c6e2d561ab3d35d555d3e02acee5a340"
+  "sql_sha256": "070dd7b51ed1440e680e0d955f8f8bd7ab798a4d0cd5f149870e4e5543810b58"
  },
  "count_over_time({job=\"a\"} [5m] offset 7m) @ range/900s+720": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "904ce1ad92af79a5bc77f9e4c21285db51cd860287d549015de817c260168676"
+  "sql_sha256": "3b1ca5a48fb87da1c785f597e1bccdb3f4230c1e90002009e1594b93eaf8a279"
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ instant": {
   "root": "*logql_transpiler.GridPlanner",
@@ -129,11 +129,11 @@
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ range/300s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "f7c279e978157fc1823f32a690327e8e574face659e5c5cd3c784e4eb924ac40"
+  "sql_sha256": "2c25a9d920618673f1a4352b6eb0d175bf1c520f69fae8206247ec1264bfa1f2"
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ range/300s+60": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "7aac77e09ccede3bebeff2729803c918ce359ba4f71783f092a156ed45895041"
+  "sql_sha256": "18d38c533b1e05e2a67e36c859e5e272b8360af3ea44754e8dc08cb3844b43d5"
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ range/300s/nom15s": {
   "root": "*logql_transpiler.GridPlanner",
@@ -141,15 +141,15 @@
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ range/300s/sc=12h": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "99735df447ab380133a2f20464add09d8680b9cd042cf1488d070a0577516dd2"
+  "sql_sha256": "912231f4a93120164e1d4ba0c476b85c6a36ac97f749aabea6623cfb22584d19"
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ range/3600s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "57d4c329bdb69bf89d2c3b79c2778198c002ca4597742965631edee5d123c294"
+  "sql_sha256": "78b8d4de36f6b6eef9da62b3667c5e8df0a2012bcc035d58869b96bd657a4fd1"
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ range/60s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "5f84ecec64006a56462fa7c94b53a2ced3f02a5f74fbe19f73431c91f5eee914"
+  "sql_sha256": "59936e7edf173a122aab6f5465a482e090e47d82588431ea72d4bb63f9d81736"
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ range/60s+60/nom15s": {
   "root": "*logql_transpiler.GridPlanner",
@@ -157,15 +157,15 @@
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ range/60s/sc=0": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "af00b6160e80c690fbb8a60de2dbe5459c96970113044cd9394caf02747e9fb1"
+  "sql_sha256": "a9460cc8aacfd4004fd37066be4972944d2c0f8577adcc47d9bb79a4b1bda5cd"
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ range/7200s+4020": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "075a36a5f2e1f7ce84b06524fd5f146768be706b5ed639a6e856b8375f856d6f"
+  "sql_sha256": "51d43b8743fb26f5608eb867206e028dff95d17340657fb5b0817c4fa4070524"
  },
  "count_over_time({job=\"a\"} [5m]) \u003e 3 @ range/900s+720": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "b64f506b999a868d2657808f602b15e22dd03b58cac6307c962acd0de91d210e"
+  "sql_sha256": "1990a25d9fb275063bcbaef12fc232af6275282e0ee0f3319b247dd20b4e38ea"
  },
  "count_over_time({job=\"a\"} |= \"\" [15m]) @ instant": {
   "root": "*logql_transpiler.GridPlanner",
@@ -185,11 +185,11 @@
  },
  "count_over_time({job=\"a\"} |= \"\" [15m]) @ range/300s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "c4d7ec1eaaea31839f39c6788a2eaa7ef3c23002f714066ca1968afd434ecac5"
+  "sql_sha256": "1351ffdfba9b66f4689eee90caf377c9a944965117c01dd7b68f135b7cc552f7"
  },
  "count_over_time({job=\"a\"} |= \"\" [15m]) @ range/300s+60": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "f2f026265d64a0ceee5949f781d359ed53de7ea461fe30113213ad46466ffc85"
+  "sql_sha256": "b852c9dad153225297611952e49c45960230bfafade579f7641fd1af9627705c"
  },
  "count_over_time({job=\"a\"} |= \"\" [15m]) @ range/300s/nom15s": {
   "root": "*logql_transpiler.GridPlanner",
@@ -197,15 +197,15 @@
  },
  "count_over_time({job=\"a\"} |= \"\" [15m]) @ range/300s/sc=12h": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "62bb8359bc66f6a31560041380cf39199593cd2dcc0545a5d72329ba56ccf2e6"
+  "sql_sha256": "ce8f6fdaebe90443dbf1376956ea6f3b61427b620f27d54be5123e3090814490"
  },
  "count_over_time({job=\"a\"} |= \"\" [15m]) @ range/3600s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "21580ccc0a8c64999d928921cf4ca6d8912026987786bf17b8834f4856940ed7"
+  "sql_sha256": "9b7ac0a42eda1c9092db30fd99fd2f19015a5475b98a3aa96d88b73337f5ab0c"
  },
  "count_over_time({job=\"a\"} |= \"\" [15m]) @ range/60s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "ced7e871984ffdfe9d45dc3474c1f665f9292261fef54c3b7b9e695742d6ff31"
+  "sql_sha256": "47188fa07cdc68a255d69c5f7d21de9e87c8b8694081b48d29e79b4334ff8ac1"
  },
  "count_over_time({job=\"a\"} |= \"\" [15m]) @ range/60s+60/nom15s": {
   "root": "*logql_transpiler.GridPlanner",
@@ -213,15 +213,15 @@
  },
  "count_over_time({job=\"a\"} |= \"\" [15m]) @ range/60s/sc=0": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "1e099592cbe8f7283e78afbd0363c797d810d9a9bedbc3764ed584f513ae7d73"
+  "sql_sha256": "7b1bb61fe168fafb8cdb0b095e4e4bf2b6ea1e445d4d95bd2b202bb92ed7c0ff"
  },
  "count_over_time({job=\"a\"} |= \"\" [15m]) @ range/7200s+4020": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "3e742d86c8550d7ae82f6156dc145e997eb3bf7131f8f90897fc10900c69a6d5"
+  "sql_sha256": "9d7855b4a0243360bfff348c75712eddfcca47438ff44c8353dda79d0905dc46"
  },
  "count_over_time({job=\"a\"} |= \"\" [15m]) @ range/900s+720": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "9742d1c62a637a4051f27b2902b19626ba7e8c16b8cf010507e8cc8022fd7978"
+  "sql_sha256": "8ad3fb5a91e870cf01c712b6663d50c463e7cda355c24af2a8cf77b42740d946"
  },
  "rate({job=\"a\"} [5m]) / rate({job=\"b\"} [5m]) @ instant": {
   "root": "*logql_transpiler.GridPlanner",
@@ -241,11 +241,11 @@
  },
  "rate({job=\"a\"} [5m]) / rate({job=\"b\"} [5m]) @ range/300s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "329ed00bac90e8340056fd3d33531fcb88ec10d7a21b8062f57645e2b8eb95a7"
+  "sql_sha256": "f9b2264c300b5078593659783e28aa294098bd58e114e7d4fb10fa7dcbb15d29"
  },
  "rate({job=\"a\"} [5m]) / rate({job=\"b\"} [5m]) @ range/300s+60": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "2721a6e976b9d653e781a85af7cbb16b19800c1b2ab8baea41f51569e326cf42"
+  "sql_sha256": "4590a242035d326221d227008cb4abb6e6b1bb4df0edc641f20e15a58857639f"
  },
  "rate({job=\"a\"} [5m]) / rate({job=\"b\"} [5m]) @ range/300s/nom15s": {
   "root": "*logql_transpiler.GridPlanner",
@@ -253,15 +253,15 @@
  },
  "rate({job=\"a\"} [5m]) / rate({job=\"b\"} [5m]) @ range/300s/sc=12h": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "de9fc4699504d21e2245e5147a589e09a7c59da434cc4913f3012f3410ba8a44"
+  "sql_sha256": "4198c0dcb590a8f9f9ceee3e742e49db379a60917d02cb829f5b7ce193454ce7"
  },
  "rate({job=\"a\"} [5m]) / rate({job=\"b\"} [5m]) @ range/3600s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "fdcfc8d0d2e63c976e8ca7b98455b3056ec08e1d81ec2bd953be548ae515e0d9"
+  "sql_sha256": "32f2169fc06f48d2608b0ae69d45ec0840145175e26e1445df0c7edd3d298942"
  },
  "rate({job=\"a\"} [5m]) / rate({job=\"b\"} [5m]) @ range/60s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "b5eccacf578aac24ce99270c0fc92ef71645d69df2b98a361ea2d6803c7d2ee2"
+  "sql_sha256": "d84ffefe8ba381468f38b87648528886923ea5a57cff1ed531fc387860055b39"
  },
  "rate({job=\"a\"} [5m]) / rate({job=\"b\"} [5m]) @ range/60s+60/nom15s": {
   "root": "*logql_transpiler.GridPlanner",
@@ -269,15 +269,15 @@
  },
  "rate({job=\"a\"} [5m]) / rate({job=\"b\"} [5m]) @ range/60s/sc=0": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "ce2663e28c3122006e7a9a1e8191a5178ba39feb82935d5f5c3ea10a444dd705"
+  "sql_sha256": "dd88f2eb2f108e2f057e972a8b7dab7334d8150a9ed11c3b324d9522c376b4cd"
  },
  "rate({job=\"a\"} [5m]) / rate({job=\"b\"} [5m]) @ range/7200s+4020": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "394afe4e0fb6977e6d7749eaf0d89b57306e5345c625d34b8b7331a8694dc544"
+  "sql_sha256": "b2645bcb8daebd3d85a13d1247eec9ea6e338883facd411ba76929ee1632af03"
  },
  "rate({job=\"a\"} [5m]) / rate({job=\"b\"} [5m]) @ range/900s+720": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "666234854a73e4bddf5512862f69490a6c94cbb0a2c78937ff14f9b8e3540ae2"
+  "sql_sha256": "06251bb96cb1f69207aa3a61ddb43af5ed97bdfdf2f025c3a23e0393875ca817"
  },
  "rate({job=\"a\"} [5m]) @ instant": {
   "root": "*logql_transpiler.GridPlanner",
@@ -297,11 +297,11 @@
  },
  "rate({job=\"a\"} [5m]) @ range/300s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "3efce9c1b0aa0bba00e3b9438f8f6338e0ab2bdc6d336e84f32b7e156a3d7c5d"
+  "sql_sha256": "3040793d4e263979c85eeba0c725b23ad3551c72e6b2727d822a4b737cf3341d"
  },
  "rate({job=\"a\"} [5m]) @ range/300s+60": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "1deb0aafde227fee504afc45f4f2cfea14a25124b7163834e3e998158752fbca"
+  "sql_sha256": "95fe3b8f8c7b250ddaec72e2b556d0aa95337b664bc29050961533178d5c9f75"
  },
  "rate({job=\"a\"} [5m]) @ range/300s/nom15s": {
   "root": "*logql_transpiler.GridPlanner",
@@ -309,15 +309,15 @@
  },
  "rate({job=\"a\"} [5m]) @ range/300s/sc=12h": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "3b7f9f4c83021753f8b8ea28dd351b3c8f3a78eb1519b54be43e0927a7c2aaa9"
+  "sql_sha256": "3201138d9a1d3d9926da6771fecd9f486aa9a159dfa0ca9b24f8c27565cbe68e"
  },
  "rate({job=\"a\"} [5m]) @ range/3600s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "ac3e1c063784b3f948b40e8668be5138fefcb363e6de075eddff1710a04fe22a"
+  "sql_sha256": "8da286536c9156bdb7172bccb047fd81ee2ded75a2736be24602f6670bf9b5c3"
  },
  "rate({job=\"a\"} [5m]) @ range/60s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "834631d36fd269ac9bfc5e91751d0f3afede66d7c13342d0b8a5118f2015a04e"
+  "sql_sha256": "3a19e5572d265346f1c192e6eedb63ba9e4970b9181ec4e9a4d0defbfb2406c1"
  },
  "rate({job=\"a\"} [5m]) @ range/60s+60/nom15s": {
   "root": "*logql_transpiler.GridPlanner",
@@ -325,15 +325,15 @@
  },
  "rate({job=\"a\"} [5m]) @ range/60s/sc=0": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "6cc9c83bab399d17530f248e8b1f78f7408be5838d7e8545689604fe9927662b"
+  "sql_sha256": "00c3d43656c806888df2917b029a5ae3f00b55954ceabcae3d5b10520f209640"
  },
  "rate({job=\"a\"} [5m]) @ range/7200s+4020": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "a93b5fa617af52e2d02f0c7cd7106174f224beacde7d81a66216f1382a6fff29"
+  "sql_sha256": "d24141b6ab552627a2b81ddaaac84ba1ad522ec41e7403f7e04366385347af01"
  },
  "rate({job=\"a\"} [5m]) @ range/900s+720": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "22f009e7b2d31a735011707640b030ae6b0a15a7d8b99c85aa2af35a1af02f4e"
+  "sql_sha256": "057f2f672fb321a38bcf0a76322b45e08d7abcee40f21bd2e2a62fa1b2f3164f"
  },
  "sum by (l) (count_over_time({job=\"a\"} [5m])) @ instant": {
   "root": "*logql_transpiler.GridPlanner",
@@ -353,11 +353,11 @@
  },
  "sum by (l) (count_over_time({job=\"a\"} [5m])) @ range/300s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "d576fa91e9d53e82ce0fed5db4a6896ef147741865adb986d330f60d1de08fce"
+  "sql_sha256": "20fb912a0bcd732a19bf617568ed9d5eba7b96571a6865da69549fccb410ff8f"
  },
  "sum by (l) (count_over_time({job=\"a\"} [5m])) @ range/300s+60": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "3030844c76e0718768571d0d8c090619d7d825aea54c51747f473343dfddcbb0"
+  "sql_sha256": "d03da5a9799937a5c32558e75bc283d4276cbb8e9d954cc3fb4d78076377714a"
  },
  "sum by (l) (count_over_time({job=\"a\"} [5m])) @ range/300s/nom15s": {
   "root": "*logql_transpiler.GridPlanner",
@@ -365,15 +365,15 @@
  },
  "sum by (l) (count_over_time({job=\"a\"} [5m])) @ range/300s/sc=12h": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "775e363667abb747a7aec0d49bfc4b4f8719e2b651ded69b01bc283b956608c2"
+  "sql_sha256": "111b6414f123611875d5da7b2f7faace05bc84dc53e149a20a102219cb1c8a93"
  },
  "sum by (l) (count_over_time({job=\"a\"} [5m])) @ range/3600s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "c4d3e5f44b28f0da1dd0be7cfa62a9328dc8d705f1d1b802d04ad7f411db7c86"
+  "sql_sha256": "e8f0bfe90fea7867d98aebba13752754bb0fe5084b8cf754fb36372d6895d077"
  },
  "sum by (l) (count_over_time({job=\"a\"} [5m])) @ range/60s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "dbe558c2d24c0f836dd57084b21ab8d427b0d76e76801dc51b0b14b069350e17"
+  "sql_sha256": "36a1bb38a40de866c42bac2b2981c73dca206d12ba7492666e72e18dc1ddc727"
  },
  "sum by (l) (count_over_time({job=\"a\"} [5m])) @ range/60s+60/nom15s": {
   "root": "*logql_transpiler.GridPlanner",
@@ -381,15 +381,15 @@
  },
  "sum by (l) (count_over_time({job=\"a\"} [5m])) @ range/60s/sc=0": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "5418b4eedd3a067fe2106a210cf0b29dde1e1c989846dd3dae3b76b1a3a741eb"
+  "sql_sha256": "d82056add9fc832404f6f444fbd03a769c5b2fb52b866c069e13a6ef1c49e663"
  },
  "sum by (l) (count_over_time({job=\"a\"} [5m])) @ range/7200s+4020": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "742914b72221198ba9c3c366a19470674da7ba2bfbaaab575efdb75d44f1a8ef"
+  "sql_sha256": "85eff317bf330a7cc60b00ef3b3e74d63223dc5187089d65d7b5f5bd6e0a0106"
  },
  "sum by (l) (count_over_time({job=\"a\"} [5m])) @ range/900s+720": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "5d3ca11be4edf374ca807079acd996975af786eaca825eb9e387819691790899"
+  "sql_sha256": "a2edd270e1c3266d36d46b7a5ce270d461907e6311aa26ef72ab42f3e50543d2"
  },
  "sum by (l) (rate({job=\"a\"} [15m])) @ instant": {
   "root": "*logql_transpiler.GridPlanner",
@@ -409,11 +409,11 @@
  },
  "sum by (l) (rate({job=\"a\"} [15m])) @ range/300s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "19648aeac6056327d575a532bc1db6c2b1a0b98f18bb9242ba717c2d73d428ab"
+  "sql_sha256": "67114a5962292c342013081ea09fe68e469d03ba914578a44435bb9613e39aa9"
  },
  "sum by (l) (rate({job=\"a\"} [15m])) @ range/300s+60": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "8a56adf73ed86c3af98bac532d9b7c0c953e177a71e5997f428f0b21dd45e092"
+  "sql_sha256": "301e40329fc91729e18f6d306406c5d99b230cd5d3994b6b1d09a8084d265bea"
  },
  "sum by (l) (rate({job=\"a\"} [15m])) @ range/300s/nom15s": {
   "root": "*logql_transpiler.GridPlanner",
@@ -421,15 +421,15 @@
  },
  "sum by (l) (rate({job=\"a\"} [15m])) @ range/300s/sc=12h": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "f70e1b012ed263c3fa78f6f13dd7d73da79e7c6f1faaa2b48150095a7f61a8fd"
+  "sql_sha256": "0e47de821cede4c3328cab1ee4afe10c4386b7a0c4f658b1525fcd8ea5d91116"
  },
  "sum by (l) (rate({job=\"a\"} [15m])) @ range/3600s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "b4c77292c152a5a0ee0f071c7482b14f2db0b9b6698d3f22cf03bda8228c1a31"
+  "sql_sha256": "e6a37f1cffb380ac7e3823036334808c9a9c1b76985839558ec6b6ecd6ccfce4"
  },
  "sum by (l) (rate({job=\"a\"} [15m])) @ range/60s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "431437039f0f01442e9231a30fd43ba12ede908f882f7816a2c5b7f51fcc73c8"
+  "sql_sha256": "b9324e1a59715e705a0dee1cb8a2d2cdddb21aa018bc22759798f0ec4ec3bace"
  },
  "sum by (l) (rate({job=\"a\"} [15m])) @ range/60s+60/nom15s": {
   "root": "*logql_transpiler.GridPlanner",
@@ -437,15 +437,15 @@
  },
  "sum by (l) (rate({job=\"a\"} [15m])) @ range/60s/sc=0": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "051f9bbee4cb2e753c9849d357419e0c6bc76835d81e616e34397541349a8193"
+  "sql_sha256": "a24668f93864115cb13a847079afe442061985a9645bbe7efce4697407b824db"
  },
  "sum by (l) (rate({job=\"a\"} [15m])) @ range/7200s+4020": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "d469325fb26c9e7b61459059d4c3336e570a4c7141797d91e0533a8031c704a8"
+  "sql_sha256": "b51290f7467bcb0b767a926399e0cb72df1d5bb4f916c277981d1d5a1ba3d8f3"
  },
  "sum by (l) (rate({job=\"a\"} [15m])) @ range/900s+720": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "eb139ea78565e97a903222abc458811d36f7adae8d29259e8fc2e832b80e86ad"
+  "sql_sha256": "cfbf7395826a10d0b5934ddd561891eaca68a3d3bb04ccc9585fef168d52ada3"
  },
  "topk(2, sum by (l) (rate({job=\"a\"} [5m]))) @ instant": {
   "root": "*logql_transpiler.GridPlanner",
@@ -465,11 +465,11 @@
  },
  "topk(2, sum by (l) (rate({job=\"a\"} [5m]))) @ range/300s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "edb86c16fc64b5b754727d7b0e1dce56e38e3b2345501f6d3cffd4cb538301bc"
+  "sql_sha256": "08fc57226f7a151cc025acfc9d9f8223ecd219b3e581cced54ca50b670212c91"
  },
  "topk(2, sum by (l) (rate({job=\"a\"} [5m]))) @ range/300s+60": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "7285007137cc2849c23d28663377ae874c6c41078845cb880f1625086d780c4e"
+  "sql_sha256": "df3b1a9e38889459a8a2523695df08816762a11e1918e09639ab1199bd2dacaa"
  },
  "topk(2, sum by (l) (rate({job=\"a\"} [5m]))) @ range/300s/nom15s": {
   "root": "*logql_transpiler.GridPlanner",
@@ -477,15 +477,15 @@
  },
  "topk(2, sum by (l) (rate({job=\"a\"} [5m]))) @ range/300s/sc=12h": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "d6012511730fc87efc5d8c8e2bf1b9acef99d46129976c335407749ee5be1622"
+  "sql_sha256": "78376abd3aed4eb169919ec4f0e0265abce35b3b58887a3b0af655232e031e50"
  },
  "topk(2, sum by (l) (rate({job=\"a\"} [5m]))) @ range/3600s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "276375a566179611b1a6eec7ece0d0f7a903fd4e4c9d1e66c2d334c884a74a15"
+  "sql_sha256": "d8aecc4ecce8da147427a2eaf17d09bdeeb60e80479c33636fd861c0c6fbbfcf"
  },
  "topk(2, sum by (l) (rate({job=\"a\"} [5m]))) @ range/60s": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "314050bcf8d108c7726f015fc065f5a565028f8532b601844909049d1a1acd9a"
+  "sql_sha256": "6d0092b0ae89adfa29e2c09044e3164213d929217f10952d9b8ff40a6b30b361"
  },
  "topk(2, sum by (l) (rate({job=\"a\"} [5m]))) @ range/60s+60/nom15s": {
   "root": "*logql_transpiler.GridPlanner",
@@ -493,15 +493,15 @@
  },
  "topk(2, sum by (l) (rate({job=\"a\"} [5m]))) @ range/60s/sc=0": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "9a2b50c424c4ab1bab3895db438778847bc3438f387df014d37d382ced281760"
+  "sql_sha256": "8d69033205ba36b2b7a7691d90f54c1d7fde8f046fdad72757016b566c1365b6"
  },
  "topk(2, sum by (l) (rate({job=\"a\"} [5m]))) @ range/7200s+4020": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "507d0063217d806b2e5f136fe31f3ebe6a2e9b0cf14aafa9bd130387fd0dbec9"
+  "sql_sha256": "6c23b2a412165b472225cd9ebe388452e0bea2ec249f101d9021d8d59e37883f"
  },
  "topk(2, sum by (l) (rate({job=\"a\"} [5m]))) @ range/900s+720": {
   "root": "*logql_transpiler.GridPlanner",
-  "sql_sha256": "5e69669c39cda0edc680198285f78b83d67496cc38c331b637ca9bb85f66c0e2"
+  "sql_sha256": "a189e993b1dc397d6d31db2fdca56fb584dd25ddeb37c50ac1b9441f4d94733f"
  },
  "{job=\"a\"} |= \"x\" @ instant": {
   "root": "*shared.ClickhouseGetterPlanner",

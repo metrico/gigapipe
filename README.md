@@ -154,6 +154,62 @@ GET /api/metrics/query_range?q={span.http.status_code=200}&since=1h&step=1m
 
 This query calculates span counts for successful HTTP requests over the last hour with 1-minute resolution.
 
+#### Time range
+
+A span is in range when it **starts** in `(from, to]`: a span starting exactly
+at `from` is excluded, and one starting exactly at `to` is included. The same
+rule applies to search, metrics and autocomplete with a filtering query, so
+adjacent windows never count a span twice.
+
+Only spans in range can be operands or results. The structural context of a
+span (its parent, ancestors, siblings and roots) is read from the whole
+trace, whenever those spans started. A long-running root that started before
+`from` still links its descendants inside the range.
+
+#### Search results
+
+- `GET /api/search` - TraceQL search (`q`, `start`, `end`, `limit`, `spss`)
+- `GET /api/v2/search/tags`, `GET /api/v2/search/tag/{tag}/values` - autocomplete (`q`)
+
+Search and metrics are also served under the `/tempo` prefix.
+
+- `spss` (spans per spanset) is the number of spans listed per spanset,
+  newest first. It defaults to 3. A value that isn't a positive integer is
+  rejected with `invalid spss: must be a positive number`.
+- `matched` is the number of spans the spanset matched, even when `spss`
+  lists fewer.
+- `limit` counts traces that satisfy the whole query.
+- No cap applies to the spans a query evaluates. ClickHouse memory limits
+  apply.
+
+#### Differences from Tempo
+
+gigapipe returns the spans Tempo returns, except where it deliberately
+differs:
+
+- Operands must start in the query range. Tempo draws operands from every
+  span of a trace that overlaps the range.
+- A trace in which three or more spans share a span ID is evaluated as
+  stored. Tempo returns nothing for it.
+- Traces too deep for the ancestry rounds, or with a parent cycle, are handled
+  as described in [Depth limit](docs/configuration.md#depth-limit).
+- Groups of `by()` are ordered by key. Tempo's order is random.
+- `!` works inside spanset filters. Tempo returns nothing for such filters.
+- `!x` on a value that isn't a boolean is nil, so `{ !x }` and `{ !!x }` don't
+  match. Tempo can fail.
+- `kind` and `status` compare with an attribute's text, as in `{ kind = .a }`.
+  In Tempo they never match an attribute.
+- Integer division and modulo by zero give nil. Tempo fails the query.
+- `sum()` over a mix of ints and floats adds every value. Tempo drops values
+  whose type differs from the first value's.
+- In aggregate arguments, a span where the expression is nil (`.a + nil`) is
+  skipped. Tempo counts it.
+- `with(sample=f)` keeps a deterministic hash sample: queries that relate
+  spans across a trace sample whole traces by trace ID, other queries sample
+  spans by span ID. Tempo keeps one item in N with a counter.
+- `with(exemplars=N)` caps exemplars per series, spread over the buckets that
+  have one. Tempo applies the cap per query evaluator.
+
 <br>
 
 ### 🔥 Pyroscope + Phlare

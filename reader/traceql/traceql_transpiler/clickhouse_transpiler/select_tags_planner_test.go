@@ -18,8 +18,7 @@ func (spansStub) Process(*shared.PlannerContext) (sql.ISelect, error) {
 }
 
 // TestFilteredTagsAndValuesAreDistinct: the tag and value autocomplete with a
-// filter query selects key or val, so a GROUP BY trace_id, span_id makes
-// ClickHouse reject it with code 215.
+// filter query groups only by the key or val it selects.
 func TestFilteredTagsAndValuesAreDistinct(t *testing.T) {
 	ctx := &shared.PlannerContext{
 		From:                 time.Unix(1700000000, 0),
@@ -28,11 +27,8 @@ func TestFilteredTagsAndValuesAreDistinct(t *testing.T) {
 		TracesAttrsDistTable: "tempo_traces_attrs_gin",
 	}
 	planners := map[string]shared.SQLRequestPlanner{
-		"tags": &SelectTagsPlanner{Main: spansStub{}},
-		"values": &SelectValuesRequestPlanner{
-			SelectTagsPlanner: SelectTagsPlanner{Main: spansStub{}},
-			Key:               "service.name",
-		},
+		"key": &SelectTagsPlanner{Result: spansStub{}},
+		"val": &SelectValuesPlanner{Result: spansStub{}, Key: "service.name"},
 	}
 	for name, p := range planners {
 		sel, err := p.Process(ctx)
@@ -43,8 +39,8 @@ func TestFilteredTagsAndValuesAreDistinct(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !sel.GetDistinct() || len(sel.GetGroupBy()) != 0 || strings.Contains(q, "GROUP BY") {
-			t.Errorf("%s: want SELECT DISTINCT without GROUP BY, got %s", name, q)
+		if len(sel.GetGroupBy()) != 1 || !strings.Contains(q, "GROUP BY "+name) {
+			t.Errorf("want GROUP BY %s only, got %s", name, q)
 		}
 	}
 }

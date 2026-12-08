@@ -1,0 +1,124 @@
+package clickhouse_transpiler
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/metrico/qryn/v5/reader/logql/logql_transpiler/shared"
+	traceql_ir "github.com/metrico/qryn/v5/reader/traceql/traceql_ir"
+	dbversion "github.com/metrico/qryn/v5/reader/utils/dbVersion"
+)
+
+var plainSearchQueries = []string{
+	`{.a = 1}`,
+	`{}`,
+	`{.a = 1} | count() > 1`,
+	`{.a = 1} | avg(.b) > 1`,
+	`{.a = 1} && {.b = 2}`,
+	`{.a = 1} || {.b = 2}`,
+	`{.a = 1} && {.b = 2} || {.c = 3}`,
+	`({.a = 1} || {.b = 2}) && {.c = 3}`,
+	`({.a = 1} | count() > 1) && {.b = 2}`,
+	`count() > 1`,
+	`{.a = 1} | count() > 1 | avg(duration) > 1ms | max(.b) < 3`,
+	`{nestedSetParent < 0 && .a = 1}`,
+	`{.a = .b}`,
+	`{!(.a = 1) || duration > 100}`,
+	`{duration * 2 > 1s}`,
+	`{.a = 1} | avg(.b + .c) > 1`,
+	`{.a = 1} | by(.b) | count() > 1 | coalesce()`,
+	`by(.b * 2) | by(duration)`,
+}
+
+// oneHopQueries relate spans to their parent or siblings.
+var oneHopQueries = []string{
+	`{.a = 1} > {.b = 2}`,
+	`{.a = 1} !~ {}`,
+	`{} &< {.b = 2} || {.c = 3}`,
+}
+
+// transitiveQueries relate spans to their ancestors or descendants.
+var transitiveQueries = []string{
+	`{.a = 1} >> {.b = 2}`,
+	`{.a = 1} !<< {}`,
+	`{} &>> {.b = 2} && {.c = 3}`,
+	`{.a = 1} &<< ({.b = 2} !>> {.c = 3})`,
+	`{.a = 1} >> {.b = 2} | sum(.c) > 1`,
+	`{.a = .b} >> {.c = nil}`,
+}
+
+// structuralQueries hold operators evaluated on the span tree.
+var structuralQueries = append(append([]string{}, oneHopQueries...), transitiveQueries...)
+
+var searchQueries = append(append([]string{}, plainSearchQueries...), structuralQueries...)
+
+func testPlannerContext(spss int64) *shared.PlannerContext {
+	return &shared.PlannerContext{
+		From:                 time.Unix(86390, 0).UTC(),
+		To:                   time.Unix(86410, 0).UTC(),
+		Limit:                5,
+		SpansPerSpanSet:      spss,
+		TracesAttrsTable:     "tempo_traces_attrs_gin",
+		TracesAttrsDistTable: "tempo_traces_attrs_gin_dist",
+		TracesTable:          "tempo_traces",
+		TracesDistTable:      "tempo_traces_dist",
+		VersionInfo:          map[string]int64{dbversion.CapStructuralQueries: 0},
+	}
+}
+
+func planSearch(t *testing.T, query string) shared.SQLRequestPlanner {
+	t.Helper()
+	q, err := traceql_ir.Parse(query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := Plan(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan
+}
+
+// searchStages unwraps the planners above the evaluated expression.
+func searchStages(t *testing.T, plan shared.SQLRequestPlanner) (stages []string, expr shared.SQLRequestPlanner) {
+	t.Helper()
+	for {
+		switch p := plan.(type) {
+		case *StructuralQueryPlanner:
+			stages = append(stages, "structural")
+			plan = p.Main
+		case *IndexLimitPlanner:
+			stages = append(stages, "limit")
+			plan = p.Main
+		case *TracesDataPlanner:
+			stages = append(stages, "traces")
+			plan = p.Main
+		case *SearchSpansetPlanner:
+			stages = append(stages, "spanset")
+			return stages, p.Main
+		default:
+			t.Fatalf("unexpected planner %T above the search spanset stage", plan)
+		}
+	}
+}
+
+func TestSearchCapsAndLimitsAfterEvaluation(t *testing.T) {
+	for _, query := range searchQueries {
+		t.Run(query, func(t *testing.T) {
+			stages, expr := searchStages(t, planSearch(t, query))
+			want := []string{"limit", "traces", "limit", "spanset"}
+			if slices.Contains(structuralQueries, query) {
+				want = append([]string{"structural"}, want...)
+			}
+			if strings.Join(stages, ",") != strings.Join(want, ",") {
+				t.Errorf("stages = %v, want %v", stages, want)
+			}
+			switch expr.(type) {
+			case *IndexLimitPlanner, *TracesDataPlanner, *SearchSpansetPlanner:
+				t.Errorf("expression planner is %T", expr)
+			}
+		})
+	}
+}

@@ -102,6 +102,57 @@ Variables that are not Gigapipe-specific — `CLICKHOUSE_*`, `PORT`, `HOST`,
 - **`LOG_PATTERN_SIMILARITY`** - Similarity threshold for pattern grouping, range 0-1 (default: `0.7`). Higher values require more similarity.
 - **`LOG_PATTERN_READ_LIMIT`** - Maximum number of log patterns to read per request (default: `300`)
 
+## TraceQL
+
+- **`GIGAPIPE_TRACEQL_ANCESTRY_ROUNDS`** - Number of rounds used to resolve span ancestry for TraceQL structural operators, an integer from `1` to `32` (default: `20`). With `R` rounds, traces up to `2^R` spans deep resolve. Spans of deeper traces, and of traces whose parent links form a cycle, are treated as unreachable. Each round adds work to every query using `>>` or `<<`. An invalid value stops Gigapipe at start-up. See [Depth limit](#depth-limit).
+- **`GIGAPIPE_TRACEQL_AUTOCOMPLETE_MAX_BYTES`** - Largest response, in bytes of tag names or values, of the trace tag autocomplete endpoints (`/api/v2/search/tags` and `/api/v2/search/tag/{tag}/values`) (default: `1000000`). With a filtering `q`, the response ends before the first value, in sorted order, that doesn't fit. Without one, Gigapipe stops reading past the limit, and which values it returns can vary. `0` removes the limit. An invalid value stops Gigapipe at start-up.
+
+Structural TraceQL queries need ClickHouse 24.9 or newer; see [Requirements](#requirements).
+
+### Requirements
+
+Queries that use a structural operator (`>`, `>>`, `<`, `<<`, `~` and their
+`!`/`&` variants) need **ClickHouse 24.9 or newer**. On an older server they
+fail with `TraceQL structural operators need ClickHouse 24.9 or newer`. All
+other TraceQL queries keep working on older servers.
+
+Structural queries need no schema migration, writer change or backfill: the
+span tree is resolved at query time from the `parent_id` of the stored spans.
+Clustered (Distributed) deployments return the same results as single-node
+ones, whichever shards a trace's spans are stored on.
+
+### Depth limit
+
+The span tree is built at query time from stored `parent_id`s:
+
+- A span takes part in a structural relation only when its parent chain
+  reaches a root span (a span without a parent).
+- A span that can't reach a root, such as one in an orphan subtree whose
+  parent was never ingested or in a trace with no root, never matches a
+  positive or `&` operator, and always matches a `!` operator.
+- A span whose ancestor hasn't been ingested yet starts matching once that
+  ancestor arrives.
+- When a trace has several roots, they are all siblings under `~`.
+
+Ancestry is resolved in a fixed number of rounds, set by
+`GIGAPIPE_TRACEQL_ANCESTRY_ROUNDS`. With `R` rounds, traces up to `2^R` spans
+deep resolve. The default of 20 covers traces about a million spans deep.
+
+A span whose ancestry is still unresolved after the last round is either in
+a trace deeper than the limit or has parent links that form a cycle. The
+query doesn't fail. Instead:
+
+- Under `>>`, `!>>` and the one-hop operators (`>`, `<`, `~` and their
+  variants), unresolved spans are treated like orphans. The rest of the trace
+  is evaluated normally.
+- Under `<<`, `!<<`, `&>>` and `&<<`, the whole trace is skipped and returns
+  no spans from that operator, including under `!`.
+
+Only traces that are candidates for the operator are affected: traces with
+spans on both sides of a `>>`/`<<` operator or its variants, and, for the
+one-hop operators, traces that have a root and also a span whose parent is
+missing.
+
 ## Recording Rules (Ruler)
 
 The ruler evaluates LogQL and PromQL recording rules on a schedule and writes
