@@ -9,7 +9,7 @@ import (
 )
 
 func Plan(query *traceql_ir.Query) (shared.TraceRequestProcessor, error) {
-	sqlPlanner, err := clickhouse_transpiler.Plan(query)
+	plan, err := clickhouse_transpiler.Plan(query)
 	if err != nil {
 		return nil, err
 	}
@@ -19,10 +19,10 @@ func Plan(query *traceql_ir.Query) (shared.TraceRequestProcessor, error) {
 		return nil, err
 	}
 
+	search := &TraceQLRequestProcessor{plan}
 	return &TraceQLComplexityEvaluator[model.TraceInfo]{
-		initSqlPlanner:            sqlPlanner,
-		simpleRequestProcessor:    &SimpleRequestProcessor{},
-		complexRequestProcessor:   &ComplexRequestProcessor{read: readTraces},
+		simpleRequestProcessor:    search,
+		complexRequestProcessor:   &ComplexRequestProcessor{read: search.read},
 		evaluateComplexityPlanner: complexityPlanner,
 		threshold:                 traceqlconfig.PortionSpans(),
 	}, nil
@@ -59,9 +59,8 @@ func planAutocomplete(query *traceql_ir.Query, main shared.SQLRequestPlanner) (
 		return nil, err
 	}
 	return &TraceQLComplexityEvaluator[string]{
-		initSqlPlanner:            main,
-		simpleRequestProcessor:    &autocompleteRequestProcessor{},
-		complexRequestProcessor:   &complexAutocompleteRequestProcessor{},
+		simpleRequestProcessor:    &autocompleteRequestProcessor{main: main},
+		complexRequestProcessor:   &complexAutocompleteRequestProcessor{main: main},
 		evaluateComplexityPlanner: complexityPlanner,
 		threshold:                 traceqlconfig.PortionSpans(),
 	}, nil

@@ -84,16 +84,17 @@ func requireNoEscape(t *testing.T, plan shared.SQLRequestPlanner) []string {
 	return literals
 }
 
-// requireOneLiteral checks the name of plan's query reaches its SQL, only
-// inside string literals.
-func requireOneLiteral(t *testing.T, plan shared.SQLRequestPlanner) {
+// requireOneLiteral checks the name of a query reaches the SQL of its
+// statements, only inside string literals.
+func requireOneLiteral(t *testing.T, statements ...shared.SQLRequestPlanner) {
 	t.Helper()
-	for _, lit := range requireNoEscape(t, plan) {
-		if strings.Contains(lit, hostilePayload) {
-			return
+	reached := false
+	for _, statement := range statements {
+		for _, lit := range requireNoEscape(t, statement) {
+			reached = reached || strings.Contains(lit, hostilePayload)
 		}
 	}
-	require.Fail(t, "name does not reach the SQL")
+	require.True(t, reached, "name does not reach the SQL")
 }
 
 func hostileQuery(t *testing.T, tmpl, name string) *traceql_ir.Query {
@@ -124,7 +125,7 @@ func TestQuotedNameStaysOneStringLiteralInSearch(t *testing.T) {
 				q := hostileQuery(t, tmpl, name.spelled)
 				plan, err := clickhouse_transpiler.Plan(q)
 				require.NoError(t, err)
-				requireOneLiteral(t, plan)
+				requireOneLiteral(t, plan.Ids.Statement, plan.Data)
 				eval, err := clickhouse_transpiler.PlanEval(q)
 				require.NoError(t, err)
 				requireNoEscape(t, eval)

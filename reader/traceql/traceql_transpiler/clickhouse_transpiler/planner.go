@@ -7,7 +7,8 @@ import (
 	traceql_ir "github.com/metrico/qryn/v5/reader/traceql/traceql_ir"
 )
 
-func Plan(query *traceql_ir.Query) (shared.SQLRequestPlanner, error) {
+// Plan plans a search for query.
+func Plan(query *traceql_ir.Query) (*SearchPlan, error) {
 	return (&planner{query: query}).plan()
 }
 
@@ -89,7 +90,7 @@ type planner struct {
 	prefix int
 }
 
-func (p *planner) plan() (shared.SQLRequestPlanner, error) {
+func (p *planner) plan() (*SearchPlan, error) {
 	selected, err := spanValueKeys(p.query)
 	if err != nil {
 		return nil, err
@@ -98,15 +99,9 @@ func (p *planner) plan() (shared.SQLRequestPlanner, error) {
 	if err != nil {
 		return nil, err
 	}
-	res = &SearchSpansetPlanner{Main: res}
-
-	res = &IndexLimitPlanner{res}
-
-	res = NewTracesDataPlanner(res, selected)
-
-	res = &IndexLimitPlanner{res}
-
-	return p.structuralGate(res), nil
+	res = &IndexLimitPlanner{&SearchSpansetPlanner{Main: res}}
+	ids := IdsStatement{Table: "_search_result", Statement: p.structuralGate(res)}
+	return &SearchPlan{Ids: ids, Data: NewTracesDataPlanner(idsTablePlanner{ids.Table}, selected)}, nil
 }
 
 func (p *planner) planEval() (shared.SQLRequestPlanner, error) {

@@ -6,7 +6,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	traceql_ir "github.com/metrico/qryn/v5/reader/traceql/traceql_ir"
-	sql "github.com/metrico/qryn/v5/reader/utils/sql_select"
 )
 
 func selectorFilter(t *testing.T, query string) traceql_ir.FieldExpr {
@@ -78,11 +77,8 @@ func TestNotFilterPivotKeys(t *testing.T) {
 
 func searchSQL(t *testing.T, query string) string {
 	t.Helper()
-	sel, err := planSearch(t, query).Process(testPlannerContext(3))
-	require.NoError(t, err)
-	text, err := sel.String(sql.DefaultCtx())
-	require.NoError(t, err)
-	return text
+	ids, data := renderSearch(t, query, testPlannerContext(3))
+	return ids + "\n" + data
 }
 
 // span:status, span:kind and span:statusMessage plan as their unscoped names.

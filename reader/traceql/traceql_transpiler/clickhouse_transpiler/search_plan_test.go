@@ -74,7 +74,14 @@ func testPlannerContext(spss int64) *shared.PlannerContext {
 	}
 }
 
+// planSearch plans the ids statement of a search for query.
 func planSearch(t *testing.T, query string) shared.SQLRequestPlanner {
+	t.Helper()
+	return planStatements(t, query).Ids.Statement
+}
+
+// planStatements plans both statements of a search for query.
+func planStatements(t *testing.T, query string) *SearchPlan {
 	t.Helper()
 	q, err := traceql_ir.Parse(query)
 	if err != nil {
@@ -87,6 +94,13 @@ func planSearch(t *testing.T, query string) shared.SQLRequestPlanner {
 	return plan
 }
 
+// renderSearch returns the SQL of the ids and data statements of a search.
+func renderSearch(t *testing.T, query string, ctx *shared.PlannerContext) (ids, data string) {
+	t.Helper()
+	plan := planStatements(t, query)
+	return renderPlan(t, plan.Ids.Statement, ctx), renderPlan(t, plan.Data, ctx)
+}
+
 // searchStages unwraps the planners above the evaluated expression.
 func searchStages(t *testing.T, plan shared.SQLRequestPlanner) (stages []string, expr shared.SQLRequestPlanner) {
 	t.Helper()
@@ -97,9 +111,6 @@ func searchStages(t *testing.T, plan shared.SQLRequestPlanner) (stages []string,
 			plan = p.Main
 		case *IndexLimitPlanner:
 			stages = append(stages, "limit")
-			plan = p.Main
-		case *TracesDataPlanner:
-			stages = append(stages, "traces")
 			plan = p.Main
 		case *SearchSpansetPlanner:
 			stages = append(stages, "spanset")
@@ -114,7 +125,7 @@ func TestSearchCapsAndLimitsAfterEvaluation(t *testing.T) {
 	for _, query := range searchQueries {
 		t.Run(query, func(t *testing.T) {
 			stages, expr := searchStages(t, planSearch(t, query))
-			want := []string{"limit", "traces", "limit", "spanset"}
+			want := []string{"limit", "spanset"}
 			if slices.Contains(structuralQueries, query) {
 				want = append([]string{"structural"}, want...)
 			}
@@ -122,7 +133,7 @@ func TestSearchCapsAndLimitsAfterEvaluation(t *testing.T) {
 				t.Errorf("stages = %v, want %v", stages, want)
 			}
 			switch expr.(type) {
-			case *IndexLimitPlanner, *TracesDataPlanner, *SearchSpansetPlanner:
+			case *IndexLimitPlanner, *SearchSpansetPlanner:
 				t.Errorf("expression planner is %T", expr)
 			}
 		})

@@ -21,10 +21,6 @@ func (a *autocompleteRequestProcessor) Process(ctx *shared.PlannerContext) (chan
 	return sendSuggestions(res.fitting(ctx.AutocompleteMaxBytes)), nil
 }
 
-func (a *autocompleteRequestProcessor) SetMain(main shared.SQLRequestPlanner) {
-	a.main = main
-}
-
 // complexAutocompleteRequestProcessor reads main one complexity portion of
 // traces at a time and merges the portions' suggestions.
 type complexAutocompleteRequestProcessor struct {
@@ -42,10 +38,6 @@ func (c *complexAutocompleteRequestProcessor) Process(ctx *shared.PlannerContext
 		}
 	}
 	return sendSuggestions(res.fitting(ctx.AutocompleteMaxBytes)), nil
-}
-
-func (c *complexAutocompleteRequestProcessor) SetMain(main shared.SQLRequestPlanner) {
-	c.main = main
 }
 
 // suggestions are distinct tag names or values in order. They may end with the

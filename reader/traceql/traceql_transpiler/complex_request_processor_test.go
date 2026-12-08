@@ -20,8 +20,8 @@ type portionRead struct {
 
 // fakeTracesRead records each portion's context and answers the portion with
 // traceCount traces.
-func fakeTracesRead(traceCount int, reads *[]portionRead) func(*shared.PlannerContext, shared.SQLRequestPlanner) ([]model.TraceInfo, error) {
-	return func(ctx *shared.PlannerContext, _ shared.SQLRequestPlanner) ([]model.TraceInfo, error) {
+func fakeTracesRead(traceCount int, reads *[]portionRead) func(*shared.PlannerContext) ([]model.TraceInfo, error) {
+	return func(ctx *shared.PlannerContext) ([]model.TraceInfo, error) {
 		i := len(*reads)
 		*reads = append(*reads, portionRead{ctx.From, ctx.RandomFilter})
 		res := make([]model.TraceInfo, traceCount)
@@ -32,7 +32,7 @@ func fakeTracesRead(traceCount int, reads *[]portionRead) func(*shared.PlannerCo
 	}
 }
 
-func portionedTraces(read func(*shared.PlannerContext, shared.SQLRequestPlanner) ([]model.TraceInfo, error)) *TraceQLComplexityEvaluator[model.TraceInfo] {
+func portionedTraces(read func(*shared.PlannerContext) ([]model.TraceInfo, error)) *TraceQLComplexityEvaluator[model.TraceInfo] {
 	return &TraceQLComplexityEvaluator[model.TraceInfo]{
 		threshold:               10,
 		complexRequestProcessor: &ComplexRequestProcessor{read: read},
@@ -79,7 +79,7 @@ func ranked(id string, newest, start int64) model.TraceInfo {
 // mergedPortions runs a request whose portions answer with parts: its trace ids.
 func mergedPortions(t *testing.T, limit int64, parts ...[]model.TraceInfo) []string {
 	t.Helper()
-	read := func(ctx *shared.PlannerContext, _ shared.SQLRequestPlanner) ([]model.TraceInfo, error) {
+	read := func(ctx *shared.PlannerContext) ([]model.TraceInfo, error) {
 		return parts[ctx.RandomFilter.I], nil
 	}
 	ctx := &shared.PlannerContext{Limit: limit}
@@ -208,7 +208,7 @@ func TestPortionsWithEqualStartsSortByTraceID(t *testing.T) {
 
 func TestPortionReadErrorFailsTheRequest(t *testing.T) {
 	boom := errors.New("boom")
-	read := func(*shared.PlannerContext, shared.SQLRequestPlanner) ([]model.TraceInfo, error) {
+	read := func(*shared.PlannerContext) ([]model.TraceInfo, error) {
 		return nil, boom
 	}
 	_, err := portionedTraces(read).ProcessComplexReq(&shared.PlannerContext{}, 25)
@@ -225,8 +225,6 @@ func (p *portionCountRecorder) Process(_ *shared.PlannerContext, portions int64)
 	p.portions = portions
 	return nil, nil
 }
-
-func (p *portionCountRecorder) SetMain(shared.SQLRequestPlanner) {}
 
 func TestPortionCountRoundsComplexityUpToThreshold(t *testing.T) {
 	for _, tc := range []struct{ complexity, want int64 }{{10, 1}, {11, 2}, {25, 3}} {
@@ -263,8 +261,6 @@ func (s *simpleRequestRecorder) Process(*shared.PlannerContext) (chan []string, 
 	s.calls++
 	return nil, nil
 }
-
-func (s *simpleRequestRecorder) SetMain(shared.SQLRequestPlanner) {}
 
 func TestRequestPortionsOnlyOverTheBudget(t *testing.T) {
 	for _, tc := range []struct {

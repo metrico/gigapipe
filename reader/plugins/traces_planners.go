@@ -9,6 +9,8 @@ import (
 	sql "github.com/metrico/qryn/v5/reader/utils/sql_select"
 )
 
+// TracesDataPlugin replaces a search's data statement. main lists the result's
+// trace_id and span_id[]; the plugin returns the columns of TracesDataPlanner.
 type TracesDataPlugin func(main shared.SQLRequestPlanner) shared.SQLRequestPlanner
 
 var traceDataPlugin *TracesDataPlugin

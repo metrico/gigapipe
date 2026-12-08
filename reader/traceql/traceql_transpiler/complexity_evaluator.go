@@ -23,16 +23,13 @@ func portionedLine(ctx *shared.PlannerContext, estimate, portionSpans, portions 
 
 type simpleRequestProcessor[T any] interface {
 	Process(ctx *shared.PlannerContext) (chan []T, error)
-	SetMain(main shared.SQLRequestPlanner)
 }
 
 type complexRequestProcessor[T any] interface {
 	Process(ctx *shared.PlannerContext, portions int64) (chan []T, error)
-	SetMain(main shared.SQLRequestPlanner)
 }
 
 type TraceQLComplexityEvaluator[T any] struct {
-	initSqlPlanner            shared.SQLRequestPlanner
 	simpleRequestProcessor    simpleRequestProcessor[T]
 	complexRequestProcessor   complexRequestProcessor[T]
 	evaluateComplexityPlanner shared.SQLRequestPlanner
@@ -85,13 +82,11 @@ func (t *TraceQLComplexityEvaluator[T]) processEstimated(ctx *shared.PlannerCont
 }
 
 func (t *TraceQLComplexityEvaluator[T]) ProcessSimpleReq(ctx *shared.PlannerContext) (chan []T, error) {
-	t.simpleRequestProcessor.SetMain(t.initSqlPlanner)
 	return t.simpleRequestProcessor.Process(ctx)
 }
 
 func (t *TraceQLComplexityEvaluator[T]) ProcessComplexReq(ctx *shared.PlannerContext,
 	complexity int64) (chan []T, error) {
-	t.complexRequestProcessor.SetMain(t.initSqlPlanner)
 	ctx.Portions = (complexity + t.threshold - 1) / t.threshold
 	logPortioned(portionedLine(ctx, complexity, t.threshold, ctx.Portions))
 	return t.complexRequestProcessor.Process(ctx, ctx.Portions)
