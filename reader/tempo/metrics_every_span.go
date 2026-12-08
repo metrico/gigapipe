@@ -7,9 +7,9 @@ import (
 )
 
 // RangeSeries is req's range statement under plan, and sets labels to the
-// statement's by-labels in column order when it runs. A lone `{}` reads the rows.
+// statement's by-labels in column order when it runs.
 func RangeSeries(plan *ct.MetricsPlan, req MetricsRequest, labels *[]string) (shared.SQLRequestPlanner, error) {
-	if !plan.EverySpan() {
+	if !plan.ReadsRows() {
 		return plan.Metrics, nil
 	}
 	return plan.OverRows(func(read ct.SpanRead, cluster bool) (sql.ISelect, error) {
@@ -23,7 +23,7 @@ func RangeSeries(plan *ct.MetricsPlan, req MetricsRequest, labels *[]string) (sh
 
 // InstantSeries is req's instant statement under plan; its window is its one bucket.
 func InstantSeries(plan *ct.MetricsPlan, req MetricsRequest, labels *[]string) (shared.SQLRequestPlanner, error) {
-	if !plan.EverySpan() {
+	if !plan.ReadsRows() {
 		return plan.Metrics, nil
 	}
 	return plan.OverRows(func(read ct.SpanRead, cluster bool) (sql.ISelect, error) {
@@ -37,7 +37,7 @@ func InstantSeries(plan *ct.MetricsPlan, req MetricsRequest, labels *[]string) (
 
 // HistogramRange is req's histogram statement under plan.
 func HistogramRange(plan *ct.MetricsPlan, req MetricsRequest) (shared.SQLRequestPlanner, error) {
-	if !plan.EverySpan() {
+	if !plan.ReadsRows() {
 		return plan.Metrics, nil
 	}
 	req.By = nil
@@ -48,10 +48,10 @@ func HistogramRange(plan *ct.MetricsPlan, req MetricsRequest) (shared.SQLRequest
 	}), nil
 }
 
-// GenericExemplars is the statement of req's exemplars under plan. A lone `{}`
-// picks a span per group from the rows.
+// GenericExemplars is the statement of req's exemplars under plan. A
+// ReadsRows plan picks a span per group from the rows.
 func GenericExemplars(plan *ct.MetricsPlan, req MetricsRequest, labels *[]string) (shared.SQLRequestPlanner, error) {
-	if !plan.EverySpan() {
+	if !plan.ReadsRows() {
 		return plan.Over(func(spans *sql.With) (sql.ISelect, error) {
 			r := req
 			r.Spans = spans
@@ -71,7 +71,7 @@ func GenericExemplars(plan *ct.MetricsPlan, req MetricsRequest, labels *[]string
 
 // HistogramExemplars is the statement of req's histogram exemplars under plan.
 func HistogramExemplars(plan *ct.MetricsPlan, req MetricsRequest) (shared.SQLRequestPlanner, error) {
-	if plan.EverySpan() {
+	if plan.ReadsRows() {
 		return plan.OverRows(func(read ct.SpanRead, _ bool) (sql.ISelect, error) {
 			r := req
 			r.Read = read

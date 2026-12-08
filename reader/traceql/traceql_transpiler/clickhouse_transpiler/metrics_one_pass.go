@@ -35,37 +35,35 @@ func onePassOf(pipeline *traceql_ir.Pipeline) *onePassRead {
 		return &onePassRead{}
 	}
 	// A filter over no attribute key runs on the read itself.
-	if !(&simpleExpressionPlanner{selector: selector}).analyze() {
-		pivot, err := newFieldPivotFor(selector.Filter)
-		if err == nil && len(pivot.keys) == 0 {
-			return &onePassRead{Filter: selector.Filter}
-		}
+	if keys, err := fieldKeys(selector.Filter); err == nil && len(keys) == 0 {
+		return &onePassRead{Filter: selector.Filter}
 	}
 	return nil
 }
 
 // onePass reads the spans of m.OnePass over ctx's traces table.
 func (m *metricsSpansPlanner) onePass(ctx *shared.PlannerContext) (sql.ISelect, error) {
-	spans := metricsTracesRead(ctx)
-	if m.OnePass.Filter == nil {
-		restrictOperand(ctx, spans)
-		return spans, nil
-	}
-	pivot, err := newFieldPivotFor(m.OnePass.Filter)
+	filter, err := rowCond(m.OnePass.Filter, "traces")
 	if err != nil {
 		return nil, err
+	}
+	spans := metricsTracesRead(ctx)
+	if filter != nil {
+		spans.AndWhere(filter)
 	}
 	restrictOperand(ctx, spans)
-	withSpans := sql.NewWith(spans, m.Prefix+"metrics_traces")
-	s := withSpans.GetAlias()
-	cond, err := (&fieldSQL{attr: pivot.column, duration: s + ".duration_ns"}).filter(m.OnePass.Filter)
+	return spans, nil
+}
+
+// rowCond is filter, which reads no attribute key, as a condition on the
+// traces rows aliased table, or nil without a filter.
+func rowCond(filter traceql_ir.FieldExpr, table string) (sql.SQLCondition, error) {
+	if filter == nil {
+		return nil, nil
+	}
+	cond, err := (&fieldSQL{attr: (&fieldPivot{}).column, duration: table + ".duration_ns"}).filter(filter)
 	if err != nil {
 		return nil, err
 	}
-	cols := make([]sql.SQLObject, 0, 6)
-	for _, col := range []string{"trace_id", "span_id", "timestamp_ns", "duration_ns", "name", "service_name"} {
-		cols = append(cols, sql.NewSimpleCol(s+"."+col, col))
-	}
-	return sql.NewSelect().With(withSpans).Select(cols...).From(sql.NewWithRef(withSpans)).
-		AndWhere(rawCond(cond)), nil
+	return rawCond(cond), nil
 }

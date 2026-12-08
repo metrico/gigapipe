@@ -20,17 +20,21 @@ func planMetricsQuery(t *testing.T, query string) *MetricsPlan {
 	return plan
 }
 
-// A lone `{}` reads every span: the plan says so, and its own statements read
-// the rows as stored.
-func TestLoneSelectorReadsEverySpan(t *testing.T) {
-	for _, query := range []string{`{}`, `({})`, `{} | select(.x)`} {
-		if !planMetricsQuery(t, query+" | rate()").EverySpan() {
-			t.Errorf("%s doesn't read every span", query)
+// A lone selector whose filter reads no attribute key finds its spans in the
+// traces rows.
+func TestAttrlessSelectorReadsRows(t *testing.T) {
+	for _, query := range []string{`{}`, `({})`, `{} | select(.x)`, `{true}`,
+		`{duration > 1s}`, `({span:duration > 1s})`, `{duration > 1s && duration < 2s}`,
+		`{!(duration > 1s)}`, `{duration > 1s} | select(.x)`} {
+		if !planMetricsQuery(t, query+" | rate()").ReadsRows() {
+			t.Errorf("%s doesn't read the rows", query)
 		}
 	}
-	for _, query := range []string{`{.a = 1}`, `{duration > 1s}`, `{.a = 1} >> {.b = 2}`} {
-		if planMetricsQuery(t, query+" | rate()").EverySpan() {
-			t.Errorf("%s reads every span", query)
+	for _, query := range []string{`{.a = 1}`, `{duration > 1s && .a = 1}`, `{name = "a"}`,
+		`{nestedSetParent < 0}`, `{.a = 1} >> {.b = 2}`, `{duration > 1s} && {duration < 2s}`,
+		`{duration > 1s} | count() > 1`, `{duration > 1s} | by(.x)`} {
+		if planMetricsQuery(t, query+" | rate()").ReadsRows() {
+			t.Errorf("%s reads the rows", query)
 		}
 	}
 }
