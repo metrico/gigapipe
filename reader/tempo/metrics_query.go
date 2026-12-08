@@ -31,8 +31,8 @@ var metricsAggFn = map[string]string{
 }
 
 // MetricsRequest is a metrics function over Spans, a CTE with one row per
-// span it counts: trace_id, span_id, timestamp_ns, duration_ns, name and
-// service_name.
+// span it counts: trace_id, span_id, timestamp_ns, duration_ns, name,
+// service_name and the MetricsNestedSetColumn of each nested-set field it reads.
 type MetricsRequest struct {
 	Spans *sql.With
 	// Read starts a statement over span rows in place of Spans.
@@ -45,10 +45,10 @@ type MetricsRequest struct {
 	ToNS       int64
 	StepNS     int64
 	AttrsTable string
-	// GlobalAttrsJoin joins the by-label pivot GLOBAL: Read is a Distributed table.
-	GlobalAttrsJoin bool
 	// Scale multiplies volume results; 1 or unset leaves them as counted.
 	Scale float64
+	// GlobalAttrsJoin joins the by-label pivot GLOBAL: Read is a Distributed table.
+	GlobalAttrsJoin bool
 }
 
 // BuildMetricsRangeQuery builds a ClickHouse SQL query for a metrics range request.
@@ -257,12 +257,19 @@ func resolveAttrForAgg(attr string) string {
 	if col, ok := IntrinsicAttr[attr]; ok {
 		return "main." + col
 	}
+	if col, ok := clickhouse_transpiler.MetricsNestedSetColumn(attr); ok {
+		return "main." + col
+	}
 	return ""
 }
 
-// resolveAttrColumn resolves a TraceQL attribute to a direct tempo_traces column (intrinsics only).
+// resolveAttrColumn resolves a TraceQL attribute to a column of the spans
+// (intrinsics and nested-set fields only).
 func resolveAttrColumn(label string) string {
 	if col, ok := IntrinsicAttr[label]; ok {
+		return col
+	}
+	if col, ok := clickhouse_transpiler.MetricsNestedSetColumn(label); ok {
 		return col
 	}
 	if label == "resource.service.name" || label == "service.name" || label == "rootServiceName" {
@@ -366,11 +373,10 @@ func BuildHistogramExemplarsQuery(req *MetricsRequest) (sql.ISelect, error) {
 	}
 	tsBucket := fmt.Sprintf("intDiv(main.timestamp_ns, %d) * %d", req.StepNS, req.StepNS)
 	return spansQuery(req).
-		Select(
+		Select(append([]sql.SQLObject{
 			sql.NewCol(sql.NewRawObject(tsBucket), "ts"),
 			sql.NewCol(sql.NewRawObject(bucket), "bucket_ns"),
-			exemplarCols[0], exemplarCols[1], exemplarCols[2],
-		).
+		}, exemplarCols(req.Attr)[:3]...)...).
 		GroupBy(sql.NewRawObject("ts"), sql.NewRawObject("bucket_ns")).
 		OrderBy(
 			sql.NewOrderBy(sql.NewRawObject("ts"), sql.ORDER_BY_DIRECTION_ASC),
@@ -378,14 +384,28 @@ func BuildHistogramExemplarsQuery(req *MetricsRequest) (sql.ISelect, error) {
 		), nil
 }
 
-// exemplarSpan picks one span of a group; exemplarCols read its trace id,
-// duration and start time.
-const exemplarSpan = "any((lower(hex(main.trace_id)), main.duration_ns, main.timestamp_ns))"
+// exemplarSpan starts the tuple that picks one span of a group.
+const exemplarSpan = "any((lower(hex(main.trace_id)), main.duration_ns, main.timestamp_ns, "
 
-var exemplarCols = []sql.SQLObject{
-	sql.NewCol(sql.NewRawObject("tupleElement("+exemplarSpan+", 1)"), "trace_id"),
-	sql.NewCol(sql.NewRawObject("tupleElement("+exemplarSpan+", 2)"), "dur_ns"),
-	sql.NewCol(sql.NewRawObject("tupleElement("+exemplarSpan+", 3)"), "span_ts"),
+// exemplarCols read one span of a group: its trace id, duration, start time
+// and value of attr.
+func exemplarCols(attr string) []sql.SQLObject {
+	span := exemplarSpan + exemplarArg(attr) + "))"
+	return []sql.SQLObject{
+		sql.NewCol(sql.NewRawObject("tupleElement("+span+", 1)"), "trace_id"),
+		sql.NewCol(sql.NewRawObject("tupleElement("+span+", 2)"), "dur_ns"),
+		sql.NewCol(sql.NewRawObject("tupleElement("+span+", 3)"), "span_ts"),
+		sql.NewCol(sql.NewRawObject("tupleElement("+span+", 4)"), "arg_value"),
+	}
+}
+
+// exemplarArg is a span's value of a metrics argument, in the unit of the
+// series: a nested-set number, otherwise the duration in seconds.
+func exemplarArg(attr string) string {
+	if col, ok := clickhouse_transpiler.MetricsNestedSetColumn(attr); ok {
+		return "toFloat64(main." + col + ")"
+	}
+	return "main.duration_ns / 1e9"
 }
 
 // HistogramExemplar represents a single exemplar data point for histogram series.
@@ -401,8 +421,7 @@ type HistogramExemplar struct {
 func BuildGenericExemplarsQuery(req *MetricsRequest) (sql.ISelect, []string, error) {
 	tsBucket := fmt.Sprintf("intDiv(main.timestamp_ns, %d) * %d", req.StepNS, req.StepNS)
 	query := spansQuery(req).Select(
-		sql.NewCol(sql.NewRawObject(tsBucket), "ts"),
-		exemplarCols[0], exemplarCols[1], exemplarCols[2],
+		append([]sql.SQLObject{sql.NewCol(sql.NewRawObject(tsBucket), "ts")}, exemplarCols(req.Attr)...)...,
 	)
 	groupBy := []sql.SQLObject{sql.NewRawObject("ts")}
 	resolvedByLabels := addByLabels(query, &groupBy, req.By, req.FromNS, req.ToNS, req.AttrsTable, req.GlobalAttrsJoin)

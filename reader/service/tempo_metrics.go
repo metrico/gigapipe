@@ -81,7 +81,7 @@ func (t *TempoService) MetricsQueryRange(ctx context.Context, req *model.Metrics
 				if lbl.Value.DoubleValue != nil {
 					promParts = append(promParts, fmt.Sprintf("%s=\"%g\"", lbl.Key, *lbl.Value.DoubleValue))
 				} else {
-					promParts = append(promParts, fmt.Sprintf("%s=\"%s\"", lbl.Key, lbl.Value.StringValue))
+					promParts = append(promParts, fmt.Sprintf("%s=\"%s\"", lbl.Key, labelText(lbl.Value)))
 				}
 			}
 			promLabels := "{" + strings.Join(promParts, ", ") + "}"
@@ -173,6 +173,7 @@ func (t *TempoService) MetricsQueryRange(ctx context.Context, req *model.Metrics
 		traceID  string
 		durNs    int64
 		spanTs   int64
+		argValue float64
 		groupKey string
 	}
 	var exemplarRows []exRow
@@ -184,22 +185,24 @@ func (t *TempoService) MetricsQueryRange(ctx context.Context, req *model.Metrics
 			var traceID string
 			var durNs int64
 			var spanTs int64
+			var argValue float64
 			exByVals := make([]string, len(exByLabels))
 
-			scanArgs := make([]any, 4+len(exByLabels))
+			scanArgs := make([]any, 5+len(exByLabels))
 			scanArgs[0] = &ts
 			scanArgs[1] = &traceID
 			scanArgs[2] = &durNs
 			scanArgs[3] = &spanTs
+			scanArgs[4] = &argValue
 			for i := range exByVals {
-				scanArgs[4+i] = &exByVals[i]
+				scanArgs[5+i] = &exByVals[i]
 			}
 
 			if err := exRows.Scan(scanArgs...); err != nil {
 				return nil
 			}
 			groupKey := strings.Join(exByVals, "\x00")
-			exemplarRows = append(exemplarRows, exRow{traceID, durNs, spanTs, groupKey})
+			exemplarRows = append(exemplarRows, exRow{traceID, durNs, spanTs, argValue, groupKey})
 			return nil
 		})
 	}
@@ -217,7 +220,7 @@ func (t *TempoService) MetricsQueryRange(ctx context.Context, req *model.Metrics
 			byLabels := result[i].Labels[:len(resolvedByLabels)]
 			keyParts := make([]string, len(byLabels))
 			for j, lbl := range byLabels {
-				keyParts[j] = lbl.Value.StringValue
+				keyParts[j] = labelText(lbl.Value)
 			}
 			seriesKey := strings.Join(keyParts, "\x00")
 
@@ -228,7 +231,7 @@ func (t *TempoService) MetricsQueryRange(ctx context.Context, req *model.Metrics
 			if hasQueryWide {
 				p := *result[i].Labels[len(byLabels)].Value.DoubleValue
 				groupExemplars = slices.DeleteFunc(slices.Clone(groupExemplars), func(ex exRow) bool {
-					return metricsFn.Quantiles[nearestQuantile(queryWideValues, float64(ex.durNs)/1e9)] != p
+					return metricsFn.Quantiles[nearestQuantile(queryWideValues, ex.argValue)] != p
 				})
 			}
 			groupExemplars = capExemplars(tq, groupExemplars)
@@ -248,7 +251,7 @@ func (t *TempoService) MetricsQueryRange(ctx context.Context, req *model.Metrics
 					labels = append(labels, byLabels...)
 				} else {
 					labels = append(labels, model.MetricsKeyValue{
-						Key: "nestedSetParent", Value: model.MetricsLabelValue{IntValue: "-1"},
+						Key: traceql_ir.NestedSetParent, Value: model.MetricsLabelValue{IntValue: "-1"},
 					})
 				}
 				exTsMs := ex.spanTs / 1e6
@@ -354,14 +357,28 @@ func (t *TempoService) MetricsQueryInstant(ctx context.Context, req *model.Metri
 	}, nil
 }
 
+// byLabel is a series label of a by() field: an int for a nested-set field,
+// else a string.
+func byLabel(key, val string) model.MetricsKeyValue {
+	if traceql_ir.IsNestedSet(key) {
+		return model.MetricsKeyValue{Key: key, Value: model.MetricsLabelValue{IntValue: val}}
+	}
+	return model.MetricsKeyValue{Key: key, Value: model.MetricsLabelValue{StringValue: val}}
+}
+
+// labelText is a string or int label value as text.
+func labelText(v model.MetricsLabelValue) string {
+	if v.IntValue != "" {
+		return v.IntValue
+	}
+	return v.StringValue
+}
+
 // byLabelValues pairs the by-labels with their values.
 func byLabelValues(byLabels, byVals []string) []model.MetricsKeyValue {
 	labels := make([]model.MetricsKeyValue, len(byLabels))
 	for i, label := range byLabels {
-		labels[i] = model.MetricsKeyValue{
-			Key:   label,
-			Value: model.MetricsLabelValue{StringValue: byVals[i]},
-		}
+		labels[i] = byLabel(label, byVals[i])
 	}
 	return labels
 }
@@ -576,7 +593,7 @@ func executeHistogramRange(
 			exList = append(exList, tempo.HistogramExemplar{
 				Labels: []model.MetricsKeyValue{
 					{Key: "trace:id", Value: model.MetricsLabelValue{StringValue: ex.traceID}},
-					{Key: "nestedSetParent", Value: model.MetricsLabelValue{IntValue: "-1"}},
+					{Key: traceql_ir.NestedSetParent, Value: model.MetricsLabelValue{IntValue: "-1"}},
 					{Key: "duration", Value: model.MetricsLabelValue{StringValue: metricsFormatDuration(ex.durNs)}},
 				},
 				Value:       1,

@@ -28,6 +28,8 @@ services:
       BULK_MAX_AGE_MS: "100"
       PORT: "9080"
       GIGAPIPE_TRACEQL_ANCESTRY_ROUNDS: "${GIGAPIPE_TRACEQL_ANCESTRY_ROUNDS:?set by the Makefile}"
+      GIGAPIPE_NESTED_SET_NUMBERER_IDLE: "1s"
+      GIGAPIPE_NESTED_SET_NUMBERER_INTERVAL: "1s"
     command:
       - sh
       - -c

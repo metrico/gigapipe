@@ -12,19 +12,40 @@
         "matched": 3,
         "spans": [
           {
-            "attributes": [],
+            "attributes": [
+              {
+                "key": "m2_run",
+                "value": {
+                  "stringValue": "<run>"
+                }
+              }
+            ],
             "durationNanos": "169000000",
             "spanID": "span-0-0",
             "startTimeUnixNano": "+0ms"
           },
           {
-            "attributes": [],
+            "attributes": [
+              {
+                "key": "m2_run",
+                "value": {
+                  "stringValue": "<run>"
+                }
+              }
+            ],
             "durationNanos": "72000000",
             "spanID": "span-0-1",
             "startTimeUnixNano": "+10ms"
           },
           {
-            "attributes": [],
+            "attributes": [
+              {
+                "key": "m2_run",
+                "value": {
+                  "stringValue": "<run>"
+                }
+              }
+            ],
             "durationNanos": "20000000",
             "spanID": "span-0-2",
             "startTimeUnixNano": "+20ms"
@@ -36,19 +57,40 @@
           "matched": 3,
           "spans": [
             {
-              "attributes": [],
+              "attributes": [
+                {
+                  "key": "m2_run",
+                  "value": {
+                    "stringValue": "<run>"
+                  }
+                }
+              ],
               "durationNanos": "169000000",
               "spanID": "span-0-0",
               "startTimeUnixNano": "+0ms"
             },
             {
-              "attributes": [],
+              "attributes": [
+                {
+                  "key": "m2_run",
+                  "value": {
+                    "stringValue": "<run>"
+                  }
+                }
+              ],
               "durationNanos": "72000000",
               "spanID": "span-0-1",
               "startTimeUnixNano": "+10ms"
             },
             {
-              "attributes": [],
+              "attributes": [
+                {
+                  "key": "m2_run",
+                  "value": {
+                    "stringValue": "<run>"
+                  }
+                }
+              ],
               "durationNanos": "20000000",
               "spanID": "span-0-2",
               "startTimeUnixNano": "+20ms"
@@ -67,19 +109,40 @@
         "matched": 3,
         "spans": [
           {
-            "attributes": [],
+            "attributes": [
+              {
+                "key": "m2_run",
+                "value": {
+                  "stringValue": "<run>"
+                }
+              }
+            ],
             "durationNanos": "161000000",
             "spanID": "span-1-0",
             "startTimeUnixNano": "+10000ms"
           },
           {
-            "attributes": [],
+            "attributes": [
+              {
+                "key": "m2_run",
+                "value": {
+                  "stringValue": "<run>"
+                }
+              }
+            ],
             "durationNanos": "74000000",
             "spanID": "span-1-1",
             "startTimeUnixNano": "+10010ms"
           },
           {
-            "attributes": [],
+            "attributes": [
+              {
+                "key": "m2_run",
+                "value": {
+                  "stringValue": "<run>"
+                }
+              }
+            ],
             "durationNanos": "8000000",
             "spanID": "span-1-2",
             "startTimeUnixNano": "+10020ms"
@@ -91,19 +154,40 @@
           "matched": 3,
           "spans": [
             {
-              "attributes": [],
+              "attributes": [
+                {
+                  "key": "m2_run",
+                  "value": {
+                    "stringValue": "<run>"
+                  }
+                }
+              ],
               "durationNanos": "161000000",
               "spanID": "span-1-0",
               "startTimeUnixNano": "+10000ms"
             },
             {
-              "attributes": [],
+              "attributes": [
+                {
+                  "key": "m2_run",
+                  "value": {
+                    "stringValue": "<run>"
+                  }
+                }
+              ],
               "durationNanos": "74000000",
               "spanID": "span-1-1",
               "startTimeUnixNano": "+10010ms"
             },
             {
-              "attributes": [],
+              "attributes": [
+                {
+                  "key": "m2_run",
+                  "value": {
+                    "stringValue": "<run>"
+                  }
+                }
+              ],
               "durationNanos": "8000000",
               "spanID": "span-1-2",
               "startTimeUnixNano": "+10020ms"
@@ -122,19 +206,40 @@
         "matched": 3,
         "spans": [
           {
-            "attributes": [],
+            "attributes": [
+              {
+                "key": "m2_run",
+                "value": {
+                  "stringValue": "<run>"
+                }
+              }
+            ],
             "durationNanos": "183000000",
             "spanID": "span-2-0",
             "startTimeUnixNano": "+20000ms"
           },
           {
-            "attributes": [],
+            "attributes": [
+              {
+                "key": "m2_run",
+                "value": {
+                  "stringValue": "<run>"
+                }
+              }
+            ],
             "durationNanos": "70000000",
             "spanID": "span-2-1",
             "startTimeUnixNano": "+20010ms"
           },
           {
-            "attributes": [],
+            "attributes": [
+              {
+                "key": "m2_run",
+                "value": {
+                  "stringValue": "<run>"
+                }
+              }
+            ],
             "durationNanos": "9000000",
             "spanID": "span-2-2",
             "startTimeUnixNano": "+20020ms"
@@ -146,19 +251,40 @@
           "matched": 3,
           "spans": [
             {
-              "attributes": [],
+              "attributes": [
+                {
+                  "key": "m2_run",
+                  "value": {
+                    "stringValue": "<run>"
+                  }
+                }
+              ],
               "durationNanos": "183000000",
               "spanID": "span-2-0",
               "startTimeUnixNano": "+20000ms"
             },
             {
-              "attributes": [],
+              "attributes": [
+                {
+                  "key": "m2_run",
+                  "value": {
+                    "stringValue": "<run>"
+                  }
+                }
+              ],
               "durationNanos": "70000000",
               "spanID": "span-2-1",
               "startTimeUnixNano": "+20010ms"
             },
             {
-              "attributes": [],
+              "attributes": [
+                {
+                  "key": "m2_run",
+                  "value": {
+                    "stringValue": "<run>"
+                  }
+                }
+              ],
               "durationNanos": "9000000",
               "spanID": "span-2-2",
               "startTimeUnixNano": "+20020ms"
