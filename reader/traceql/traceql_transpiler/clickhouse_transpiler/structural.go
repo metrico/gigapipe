@@ -317,6 +317,7 @@ func treeNodes(ctx *shared.PlannerContext, alias string, sides *sql.With, f ance
 	stored := sql.NewSelect().
 		From(sql.NewSimpleCol(tracesTable(ctx), "traces")).
 		AndWhere(inSubquery(ctx, sql.NewRawObject("traces.trace_id"), candidates))
+	keepPortion(ctx, stored)
 	if f.reachOnly() {
 		spanID, parent, side = "e.1", "e.2", "e.3"
 		stored.Join(sql.NewJoin("array", sql.NewRawObject(fmt.Sprintf(

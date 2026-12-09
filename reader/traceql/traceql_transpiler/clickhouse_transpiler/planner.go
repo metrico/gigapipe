@@ -17,37 +17,44 @@ func PlanEval(query *traceql_ir.Query) (shared.SQLRequestPlanner, error) {
 	return (&planner{query: query}).planEval()
 }
 
+// AutocompleteResultTable is the external table of an autocomplete's ids.
+const AutocompleteResultTable = "_autocomplete_result"
+
+// AutocompletePlan reads tag names or values. Ids, when set, lists the result
+// spans by trace, and Data reads the attributes of those spans.
+type AutocompletePlan struct {
+	Ids  *IdsStatement
+	Data shared.SQLRequestPlanner
+}
+
 // PlanTagsV2 plans the attribute keys of the spans a search for query
 // returns, or of every span in range when AllSpans(query).
-func PlanTagsV2(query *traceql_ir.Query) (shared.SQLRequestPlanner, error) {
+func PlanTagsV2(query *traceql_ir.Query) (*AutocompletePlan, error) {
 	if AllSpans(query) {
-		return &AllTagsRequestPlanner{}, nil
+		return &AutocompletePlan{Data: &AllTagsRequestPlanner{}}, nil
 	}
-	return planAutocomplete(query, func(result shared.SQLRequestPlanner, prefix string) shared.SQLRequestPlanner {
-		return &SelectTagsPlanner{Result: result, Prefix: prefix}
-	})
+	return planAutocomplete(query, &SelectTagsPlanner{Ids: AutocompleteResultTable})
 }
 
 // PlanValuesV2 plans the values of attribute key of the spans a search for
 // query returns, or of every span in range when AllSpans(query).
-func PlanValuesV2(query *traceql_ir.Query, key string) (shared.SQLRequestPlanner, error) {
+func PlanValuesV2(query *traceql_ir.Query, key string) (*AutocompletePlan, error) {
 	if AllSpans(query) {
-		return &AllValuesRequestPlanner{Key: key}, nil
+		return &AutocompletePlan{Data: &AllValuesRequestPlanner{Key: key}}, nil
 	}
-	return planAutocomplete(query, func(result shared.SQLRequestPlanner, prefix string) shared.SQLRequestPlanner {
-		return &SelectValuesPlanner{Result: result, Prefix: prefix, Key: key}
-	})
+	return planAutocomplete(query, &SelectValuesPlanner{Ids: AutocompleteResultTable, Key: key})
 }
 
-// planAutocomplete plans the result spans of query and reads them with attrs.
-func planAutocomplete(query *traceql_ir.Query,
-	attrs func(result shared.SQLRequestPlanner, prefix string) shared.SQLRequestPlanner) (shared.SQLRequestPlanner, error) {
+// planAutocomplete plans the ids statement of query's result spans, which data
+// reads.
+func planAutocomplete(query *traceql_ir.Query, data shared.SQLRequestPlanner) (*AutocompletePlan, error) {
 	p := &planner{query: query}
 	result, err := p.planResult(false)
 	if err != nil {
 		return nil, err
 	}
-	return p.structuralGate(attrs(result, p.getPrefix())), nil
+	ids := &IdsStatement{Table: AutocompleteResultTable, Statement: p.structuralGate(&spanIdsPlanner{Result: result})}
+	return &AutocompletePlan{Ids: ids, Data: data}, nil
 }
 
 // AllSpans reports whether query selects every span: no query, or a lone

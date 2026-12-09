@@ -68,6 +68,9 @@ func (t *TraceQLComplexityEvaluator[T]) Process(ctx *shared.PlannerContext) (cha
 			complexity = _complexity
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return t.processEstimated(ctx, complexity)
 }
 

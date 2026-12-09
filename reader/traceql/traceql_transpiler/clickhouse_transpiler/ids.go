@@ -46,9 +46,14 @@ func QueryOverIds(ctx *shared.PlannerContext, statement shared.SQLRequestPlanner
 	if ids == nil {
 		return queryRows(ctx, statement, scan)
 	}
+	return queryRows(WithIds(ctx, ids), statement, scan)
+}
+
+// WithIds is ctx with the external table ids sent along with its queries.
+func WithIds(ctx *shared.PlannerContext, ids *ext.Table) *shared.PlannerContext {
 	idsCtx := *ctx
 	idsCtx.Ctx = clickhouse.Context(ctx.Ctx, clickhouse.WithExternalTable(ids))
-	return queryRows(&idsCtx, statement, scan)
+	return &idsCtx
 }
 
 // queryRows runs statement, passing each row to scan.

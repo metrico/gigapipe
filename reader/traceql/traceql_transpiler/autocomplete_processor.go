@@ -2,29 +2,31 @@ package traceql_transpiler
 
 import (
 	"context"
+	"database/sql"
 	"slices"
 
 	"github.com/metrico/qryn/v5/reader/logql/logql_transpiler/shared"
+	"github.com/metrico/qryn/v5/reader/traceql/traceql_transpiler/clickhouse_transpiler"
 	"github.com/metrico/qryn/v5/reader/utils/sql_select"
 )
 
-// autocompleteRequestProcessor reads the tags or values main selects.
+// autocompleteRequestProcessor reads the tags or values plan selects.
 type autocompleteRequestProcessor struct {
-	main shared.SQLRequestPlanner
+	plan *clickhouse_transpiler.AutocompletePlan
 }
 
 func (a *autocompleteRequestProcessor) Process(ctx *shared.PlannerContext) (chan []string, error) {
 	var res suggestions
-	if err := res.read(ctx, a.main); err != nil {
+	if err := res.read(ctx, a.plan); err != nil {
 		return nil, err
 	}
 	return sendSuggestions(res.fitting(ctx.AutocompleteMaxBytes)), nil
 }
 
-// complexAutocompleteRequestProcessor reads main one complexity portion of
-// traces at a time and merges the portions' suggestions.
+// complexAutocompleteRequestProcessor reads plan one complexity portion of
+// traces at a time, each a trace_id range, and merges the portions' suggestions.
 type complexAutocompleteRequestProcessor struct {
-	main shared.SQLRequestPlanner
+	plan *clickhouse_transpiler.AutocompletePlan
 }
 
 func (c *complexAutocompleteRequestProcessor) Process(ctx *shared.PlannerContext,
@@ -32,8 +34,8 @@ func (c *complexAutocompleteRequestProcessor) Process(ctx *shared.PlannerContext
 	var res suggestions
 	for i := range portions {
 		portionCtx := *ctx
-		portionCtx.RandomFilter = shared.RandomFilter{Max: int(portions), I: int(i)}
-		if err := res.read(&portionCtx, c.main); err != nil {
+		portionCtx.RandomFilter = shared.RandomFilter{Max: int(portions), I: int(i), TraceIDRanges: true}
+		if err := res.read(&portionCtx, c.plan); err != nil {
 			return nil, err
 		}
 	}
@@ -44,10 +46,10 @@ func (c *complexAutocompleteRequestProcessor) Process(ctx *shared.PlannerContext
 // first one past the byte cap.
 type suggestions []string
 
-// read merges the suggestions main selects into s, up to ctx.Limit and the
+// read merges the suggestions plan selects into s, up to ctx.Limit and the
 // first one past ctx.AutocompleteMaxBytes.
-func (s *suggestions) read(ctx *shared.PlannerContext, main shared.SQLRequestPlanner) error {
-	values, err := readSuggestions(ctx, main)
+func (s *suggestions) read(ctx *shared.PlannerContext, plan *clickhouse_transpiler.AutocompletePlan) error {
+	values, err := readSuggestions(ctx, plan)
 	if err != nil {
 		return err
 	}
@@ -84,10 +86,20 @@ func fit(values []string, maxBytes int) (n int, past bool) {
 	return len(values), false
 }
 
-// readSuggestions runs main and returns its one string column. It cancels the
-// query at the first row that follows ctx.AutocompleteMaxBytes of text.
-func readSuggestions(ctx *shared.PlannerContext, main shared.SQLRequestPlanner) ([]string, error) {
-	req, err := main.Process(ctx)
+// readSuggestions runs plan's ids, if any, then its data over them, cancelled at
+// the first row past ctx.AutocompleteMaxBytes. No ids read nothing.
+func readSuggestions(ctx *shared.PlannerContext, plan *clickhouse_transpiler.AutocompletePlan) ([]string, error) {
+	if plan.Ids != nil {
+		ids, err := clickhouse_transpiler.ReadIds(ctx, *plan.Ids, scanIds)
+		if err != nil {
+			return nil, err
+		}
+		if ids.Block().Rows() == 0 {
+			return nil, nil
+		}
+		ctx = clickhouse_transpiler.WithIds(ctx, ids)
+	}
+	req, err := plan.Data.Process(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -119,6 +131,12 @@ func readSuggestions(ctx *shared.PlannerContext, main shared.SQLRequestPlanner) 
 		bytes += len(s)
 	}
 	return res, rows.Err()
+}
+
+// scanIds reads a row of trace_id and span_id[].
+func scanIds(rows *sql.Rows) (traceId string, spanIds []string, err error) {
+	err = rows.Scan(&traceId, &spanIds)
+	return traceId, spanIds, err
 }
 
 func sendSuggestions(res []string) chan []string {

@@ -185,13 +185,13 @@ func TestQuotedNameStaysOneStringLiteralInTagValues(t *testing.T) {
 			q := hostileQuery(t, `{ NAME = 1 }`, name.spelled)
 			tags, err := clickhouse_transpiler.PlanTagsV2(q)
 			require.NoError(t, err)
-			requireOneLiteral(t, tags)
+			requireOneLiteral(t, tags.Ids.Statement, tags.Data)
 			values, err := clickhouse_transpiler.PlanValuesV2(q, "x")
 			require.NoError(t, err)
-			requireOneLiteral(t, values)
+			requireOneLiteral(t, values.Ids.Statement, values.Data)
 			values, err = clickhouse_transpiler.PlanValuesV2(nil, name.decoded)
 			require.NoError(t, err)
-			requireOneLiteral(t, values)
+			requireOneLiteral(t, values.Data)
 		})
 	}
 }
