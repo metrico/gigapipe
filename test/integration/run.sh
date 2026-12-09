@@ -7,6 +7,7 @@ cd "$(dirname "$0")"
 
 COMPOSE="docker compose -f docker-compose.yml"
 export GIGAPIPE_URL="${GIGAPIPE_URL:-http://localhost:3100}"
+WAIT_TIMEOUT=180
 
 # Use the legacy builder: some environments have a root-owned ~/.docker/buildx
 # activity dir that makes BuildKit fail with "permission denied".
@@ -21,7 +22,11 @@ cleanup() {
 trap cleanup EXIT
 
 echo "--- building + starting stack ---"
-$COMPOSE up -d --build
+# --wait returns once every service healthcheck passes.
+if ! $COMPOSE up -d --build --wait --wait-timeout "$WAIT_TIMEOUT"; then
+  echo "stack did not become healthy within ${WAIT_TIMEOUT}s; see the gigapipe logs below" >&2
+  exit 1
+fi
 
 echo "--- building the gigapipe binary the tests start themselves ---"
 (cd ../.. && make build)

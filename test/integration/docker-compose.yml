@@ -36,3 +36,8 @@ services:
       BULK_MAX_AGE_MS: "100"
     ports:
       - "3100:3100"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3100/api/v1/status/buildinfo"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
