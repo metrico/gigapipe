@@ -39,6 +39,28 @@ func TestSearchPlansStructuralOperators(t *testing.T) {
 	}
 }
 
+func TestOrOfARepeatedOperandPlansTheStructuralOperatorOnce(t *testing.T) {
+	for _, c := range []struct{ query, want string }{
+		{`({.a = 1} &>> {.b = 2}) || ({.a = 1})`, `&>>({.a},{.b})+lhs`},
+		{`{.a = 1} || ({.a = 1} &>> {.b = 2})`, `&>>({.a},{.b})+lhs`},
+		{`({.a = 1} >> {.b = 2}) || {.b = 2}`, `>>({.a},{.b})+rhs`},
+		{`({.a = 1} ~ {.b = 2}) || {.a = 1}`, `~({.a},{.b})+lhs`},
+		{`({.a = 1} !> {.b = 2}) || {.b = 2}`, `!>({.a},{.b})+rhs`},
+		{`({.a = 1} >> {.b = 2}) || {.a = 1} || {.b = 2}`, `or(>>({.a},{.b})+lhs,{.b})`},
+		{`({.a = 1} >> {.b = 2}) || {.a = 1} || {.a = 1}`, `or(>>({.a},{.b})+lhs,{.a})`},
+		{`({.a = 1} >> {.b = 2}) || {.a = 2}`, `or(>>({.a},{.b}),{.a})`},
+		{`({.a = 1} || {.b = 2}) || {.a = 1}`, `or(or({.a},{.b}),{.a})`},
+		{`({.a = 1} >> {.b = 2}) && {.a = 1}`, `and(>>({.a},{.b}),{.a})`},
+	} {
+		t.Run(c.query, func(t *testing.T) {
+			_, expr := searchStages(t, planSearch(t, c.query))
+			if got := describePlan(t, expr); got != c.want {
+				t.Errorf("plan = %s, want %s", got, c.want)
+			}
+		})
+	}
+}
+
 func TestDefaultAncestryRoundsIs20(t *testing.T) {
 	if traceqlconfig.DefaultAncestryRounds != 20 {
 		t.Errorf("default ancestry rounds = %d, want 20", traceqlconfig.DefaultAncestryRounds)

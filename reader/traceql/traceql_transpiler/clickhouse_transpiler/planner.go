@@ -2,6 +2,7 @@ package clickhouse_transpiler
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/metrico/qryn/v5/reader/logql/logql_transpiler/shared"
 	traceql_ir "github.com/metrico/qryn/v5/reader/traceql/traceql_ir"
@@ -130,17 +131,25 @@ func (p *planner) planSpansetExpr(expr traceql_ir.SpansetExpr) (shared.SQLReques
 	return planSpansetTree(p, expr,
 		func(op *simpleExpressionPlanner) (shared.SQLRequestPlanner, error) { return op.planner() },
 		p.planPipeline,
-		func(op traceql_ir.SpansetOperator, lhs, rhs shared.SQLRequestPlanner) shared.SQLRequestPlanner {
+		func(expr *traceql_ir.SpansetOp, lhs, rhs shared.SQLRequestPlanner) shared.SQLRequestPlanner {
+			op := expr.Op
 			switch op {
 			case traceql_ir.OpAnd:
 				return &TraceAndPlanner{LHS: lhs, RHS: rhs, Prefix: p.getPrefix()}
 			case traceql_ir.OpOr:
+				if keepOperand(lhs, expr.LHS, expr.RHS) {
+					return lhs
+				}
+				if keepOperand(rhs, expr.RHS, expr.LHS) {
+					return rhs
+				}
 				return &TraceOrPlanner{LHS: lhs, RHS: rhs, Prefix: p.getPrefix()}
 			}
+			structural := structuralOp{Op: op, LHS: lhs, RHS: rhs, Prefix: p.getPrefix()}
 			if op.IsOneHop() {
-				return &OneHopPlanner{Op: op, LHS: lhs, RHS: rhs, Prefix: p.getPrefix()}
+				return &OneHopPlanner{structural}
 			}
-			return &TransitivePlanner{Op: op, LHS: lhs, RHS: rhs, Prefix: p.getPrefix()}
+			return &TransitivePlanner{structural}
 		})
 }
 
@@ -159,7 +168,7 @@ func (p *planner) pipelineEvals(pipeline *traceql_ir.Pipeline) ([]shared.SQLRequ
 					return []shared.SQLRequestPlanner{res}, err
 				},
 				p.pipelineEvals,
-				func(_ traceql_ir.SpansetOperator, lhs, rhs []shared.SQLRequestPlanner) []shared.SQLRequestPlanner {
+				func(_ *traceql_ir.SpansetOp, lhs, rhs []shared.SQLRequestPlanner) []shared.SQLRequestPlanner {
 					return append(lhs, rhs...)
 				})
 			if err != nil {
@@ -177,7 +186,7 @@ func (p *planner) pipelineEvals(pipeline *traceql_ir.Pipeline) ([]shared.SQLRequ
 func planSpansetTree[T any](p *planner, expr traceql_ir.SpansetExpr,
 	leaf func(*simpleExpressionPlanner) (T, error),
 	pipeline func(*traceql_ir.Pipeline) (T, error),
-	join func(traceql_ir.SpansetOperator, T, T) T) (T, error) {
+	join func(*traceql_ir.SpansetOp, T, T) T) (T, error) {
 	switch expr := expr.(type) {
 	case *traceql_ir.Group:
 		return planSpansetTree(p, expr.Expr, leaf, pipeline, join)
@@ -193,9 +202,40 @@ func planSpansetTree[T any](p *planner, expr traceql_ir.SpansetExpr,
 		if err != nil {
 			return zero, err
 		}
-		return join(expr.Op, lhs, rhs), nil
+		return join(expr, lhs, rhs), nil
 	}
 	return leaf(p.operand(expr.(*traceql_ir.Selector)))
+}
+
+// keepOperand makes planned, the plan of expr, also return every row of other
+// when expr is a structural operator and other repeats one of its operands. It
+// reports whether it did.
+func keepOperand(planned shared.SQLRequestPlanner, expr, other traceql_ir.SpansetExpr) bool {
+	op, ok := ungroup(expr).(*traceql_ir.SpansetOp)
+	if !ok || !op.Op.IsStructural() {
+		return false
+	}
+	structural := planned.(interface{ keep(operandSide) })
+	switch other = ungroup(other); {
+	case reflect.DeepEqual(ungroup(op.LHS), other):
+		structural.keep(sideLHS)
+	case reflect.DeepEqual(ungroup(op.RHS), other):
+		structural.keep(sideRHS)
+	default:
+		return false
+	}
+	return true
+}
+
+// ungroup strips the parentheses around expr.
+func ungroup(expr traceql_ir.SpansetExpr) traceql_ir.SpansetExpr {
+	for {
+		g, ok := expr.(*traceql_ir.Group)
+		if !ok {
+			return expr
+		}
+		expr = g.Expr
+	}
 }
 
 // operand plans one selector of a spanset expression.
