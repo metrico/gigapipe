@@ -86,7 +86,7 @@ func TestAutocompleteRootFilterAppliesToTheResultSpans(t *testing.T) {
 }
 
 func TestMetricsRootFilterAppliesToTheirSpans(t *testing.T) {
-	res := renderPlan(t, planMetrics(t, `{nestedSetParent < 0 && .a = 1}`), testPlannerContext(3))
+	res := renderPlan(t, planMetrics(t, `{nestedSetParent < 0 && .a = 1}`).Metrics, testPlannerContext(3))
 	if !strings.Contains(res, "metrics_traces.parent_id = '')") {
 		t.Errorf("root filter missing from the metrics spans:\n%s", res)
 	}

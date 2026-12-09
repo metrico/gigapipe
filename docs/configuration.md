@@ -223,6 +223,20 @@ of exhausting the node. The accepted risks are:
 - The reader holds up to `2 × limit` traces while it merges portions, which
   `max_memory_usage` doesn't cover.
 
+The reader holds the result span ids of some metrics queries in its own memory,
+which `max_memory_usage` doesn't cover. These are metrics queries and
+`compare()` whose spanset relates spans across a trace: one with a spanset
+operator, a scalar filter or `by()`. They run in two statements. The first lists
+the trace and span ids of every result span in the range. The second reads
+those spans' rows for the metric. The reader keeps a 16-byte trace id per trace
+and an 8-byte span id per result span, plus Go's per-value overhead. That memory
+grows with the range, since metrics queries are not portioned. Other metrics
+queries read their spans in one statement.
+
+Don't set `result_overflow_mode=break` for the reader user. A truncated first
+statement drops result spans, and the metrics come out too low without an
+error.
+
 ## Recording Rules (Ruler)
 
 The ruler evaluates LogQL and PromQL recording rules on a schedule and writes

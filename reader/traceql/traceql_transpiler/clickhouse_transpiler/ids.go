@@ -39,10 +39,13 @@ func ReadIds(ctx *shared.PlannerContext, s IdsStatement,
 	return table, nil
 }
 
-// QueryOverIds runs statement with the external table ids, passing each row
-// to scan.
+// QueryOverIds runs statement with the external table ids, or alone when ids
+// is nil, passing each row to scan.
 func QueryOverIds(ctx *shared.PlannerContext, statement shared.SQLRequestPlanner, ids *ext.Table,
 	scan func(*stdsql.Rows) error) error {
+	if ids == nil {
+		return queryRows(ctx, statement, scan)
+	}
 	idsCtx := *ctx
 	idsCtx.Ctx = clickhouse.Context(ctx.Ctx, clickhouse.WithExternalTable(ids))
 	return queryRows(&idsCtx, statement, scan)
@@ -77,7 +80,12 @@ type idsTablePlanner struct {
 }
 
 func (i idsTablePlanner) Process(*shared.PlannerContext) (sql.ISelect, error) {
+	return readIdsTable(i.Table), nil
+}
+
+// readIdsTable selects the trace and span ids of an external ids table.
+func readIdsTable(table string) sql.ISelect {
 	return sql.NewSelect().
 		Select(sql.NewRawObject("trace_id"), sql.NewRawObject("span_id")).
-		From(sql.NewRawObject(i.Table)), nil
+		From(sql.NewRawObject(table))
 }
