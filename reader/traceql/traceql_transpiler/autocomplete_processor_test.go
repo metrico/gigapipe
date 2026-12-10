@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
-	dbversion "github.com/metrico/qryn/v5/reader/utils/dbVersion"
 	"io"
 	"slices"
 	"testing"
@@ -14,6 +13,7 @@ import (
 	"github.com/metrico/qryn/v5/reader/model"
 	traceql_ir "github.com/metrico/qryn/v5/reader/traceql/traceql_ir"
 	"github.com/metrico/qryn/v5/reader/traceql/traceql_transpiler/clickhouse_transpiler"
+	dbversion "github.com/metrico/qryn/v5/reader/utils/dbVersion"
 )
 
 func parse(t *testing.T, query string) *traceql_ir.Query {
