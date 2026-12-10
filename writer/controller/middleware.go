@@ -149,6 +149,14 @@ type readColser struct {
 
 func (rc readColser) Close() error { return nil }
 
+// errBodyTooLarge rejects a request whose decompressed body exceeds maxSize.
+func errBodyTooLarge(maxSize int) error {
+	return &errors.QrynError{
+		Code:    http.StatusRequestEntityTooLarge,
+		Message: fmt.Sprintf("decompressed request body exceeds the %d byte limit", maxSize),
+	}
+}
+
 func getAsyncMode(r *http.Request) int {
 	header := r.Header.Get("X-Async-Insert")
 	switch header {
@@ -182,11 +190,27 @@ var WithOverallContextMiddleware = WithPreRequest(func(w http.ResponseWriter, r 
 		if err != nil {
 			return err
 		}
-		r.Body = readColser{reader}
+		// Read at most one byte past the limit, so a highly compressed body
+		// is rejected before it can fill memory.
+		maxSize := OTLPMaxMessageSize()
+		uncompressed, err := io.ReadAll(io.LimitReader(reader, int64(maxSize)+1))
+		if err != nil {
+			return errors.New400Error(fmt.Sprintf("invalid gzip body: %v", err))
+		}
+		if len(uncompressed) > maxSize {
+			return errBodyTooLarge(maxSize)
+		}
+		r.Body = readColser{bytes.NewReader(uncompressed)}
 	case "snappy":
 		bBody, err := io.ReadAll(r.Body)
 		if err != nil {
 			return err
+		}
+		// snappy.Decode allocates the length the header declares before it
+		// decodes anything, so check that length first.
+		maxSize := OTLPMaxMessageSize()
+		if n, err := snappy.DecodedLen(bBody); err == nil && n > maxSize {
+			return errBodyTooLarge(maxSize)
 		}
 		uncompressed, err := snappy.Decode(nil, bBody)
 		if err != nil {
