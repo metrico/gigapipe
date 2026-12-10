@@ -233,6 +233,11 @@ and an 8-byte span id per result span, plus Go's per-value overhead. That memory
 grows with the range, since metrics queries are not portioned. Other metrics
 queries read their spans in one statement.
 
+`max_result_rows` on the reader user caps the rows of every statement the
+reader sends. In the first statement, a row is a trace with the ids of its
+result spans. With the default `result_overflow_mode=throw`, a request with a
+statement over the cap fails with HTTP 500 and ClickHouse error code 396.
+
 Don't set `result_overflow_mode=break` for the reader user. A truncated first
 statement drops result spans, and the metrics come out too low without an
 error.
