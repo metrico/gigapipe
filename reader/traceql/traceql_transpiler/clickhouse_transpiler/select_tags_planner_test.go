@@ -9,14 +9,6 @@ import (
 	sql "github.com/metrico/qryn/v5/reader/utils/sql_select"
 )
 
-type spansStub struct{}
-
-func (spansStub) Process(*shared.PlannerContext) (sql.ISelect, error) {
-	return sql.NewSelect().
-		Select(sql.NewRawObject("trace_id"), sql.NewRawObject("span_id")).
-		From(sql.NewRawObject("tempo_traces_attrs_gin")), nil
-}
-
 // TestFilteredTagsAndValuesAreDistinct: the tag and value autocomplete with a
 // filter query groups only by the key or val it selects.
 func TestFilteredTagsAndValuesAreDistinct(t *testing.T) {
@@ -27,8 +19,8 @@ func TestFilteredTagsAndValuesAreDistinct(t *testing.T) {
 		TracesAttrsDistTable: "tempo_traces_attrs_gin",
 	}
 	planners := map[string]shared.SQLRequestPlanner{
-		"key": &SelectTagsPlanner{Result: spansStub{}},
-		"val": &SelectValuesPlanner{Result: spansStub{}, Key: "service.name"},
+		"key": &SelectTagsPlanner{Ids: AutocompleteResultTable},
+		"val": &SelectValuesPlanner{Ids: AutocompleteResultTable, Key: "service.name"},
 	}
 	for name, p := range planners {
 		sel, err := p.Process(ctx)

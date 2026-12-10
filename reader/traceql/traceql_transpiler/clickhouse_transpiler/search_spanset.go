@@ -10,11 +10,8 @@ import (
 // DefaultSpansPerSpanSet is the spanset span cap when the request sets none.
 const DefaultSpansPerSpanSet = 3
 
-// SearchSpansetPlanner groups the result span rows into spansets, one per
-// trace and group key, each listing its earliest-starting spss spans (ties by
-// span id) and matched, the count of all. A trace lists its spansets by group
-// key; traces come newest-span first, with that span's start as trace_newest,
-// their rank.
+// SearchSpansetPlanner lists the result spans by trace, newest span first, in
+// spansets by group key: each the earliest spss spans and the count of all.
 type SearchSpansetPlanner struct {
 	Main shared.SQLRequestPlanner
 }
@@ -46,9 +43,15 @@ func (s *SearchSpansetPlanner) Process(ctx *shared.PlannerContext) (sql.ISelect,
 		With(withSpans, withSpansets).
 		Select(
 			sql.NewSimpleCol("trace_id", "trace_id"),
-			sql.NewSimpleCol("arrayFlatten(arrayMap(x -> x.2, spansets))", "span_id"),
-			sql.NewSimpleCol("max(newest)", "trace_newest"),
-			sql.NewSimpleCol("arraySort(x -> x.1, groupArray((grp, span_ids, matched, attrs)))", "spansets")).
+			sql.NewSimpleCol("arrayFlatten(arrayMap(x -> x.2, "+
+				"arraySort(x -> x.1, groupArray((grp, span_ids, matched, attrs))) AS spansets))", "span_id"),
+			sql.NewSimpleCol("arrayMap(s -> arrayMap(x -> lower(hex(x)), s.2), spansets)", "spanset_span_ids"),
+			sql.NewSimpleCol("arrayMap(s -> s.3, spansets)", "spanset_matched"),
+			sql.NewSimpleCol("arrayMap(s -> arrayMap(x -> x.1, s.4), spansets)", "attr_names"),
+			sql.NewSimpleCol("arrayMap(s -> arrayMap(x -> x.2, s.4), spansets)", "attr_types"),
+			sql.NewSimpleCol("arrayMap(s -> arrayMap(x -> x.3, s.4), spansets)", "attr_values"),
+			sql.NewSimpleCol("arrayMap(s -> arrayMap(x -> x.4, s.4), spansets)", "attr_texts"),
+			sql.NewSimpleCol("max(newest)", "trace_newest")).
 		From(sql.NewWithRef(withSpansets)).
 		GroupBy(sql.NewRawObject("trace_id")).
 		OrderBy(

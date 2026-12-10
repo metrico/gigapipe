@@ -12,7 +12,8 @@ var tracesReads = regexp.MustCompile(`tempo_traces(_dist)? as `)
 // Search without select() or filtered fields reads no values.
 func TestSearchWithoutKeysReadsNoValues(t *testing.T) {
 	for _, query := range []string{`{}`, `count() > 1`, `by(.b * 2) | by(duration)`, `{duration > 1s} | avg(.b) > 1`, `{rootName = "r"} !~ {}`} {
-		res := renderPlan(t, planSearch(t, query), testPlannerContext(3))
+		ids, data := renderSearch(t, query, testPlannerContext(3))
+		res := ids + "\n" + data
 		if strings.Contains(res, "selected_attrs") || strings.Contains(res, "selected_nested_set") {
 			t.Errorf("%s reads selected values:\n%s", query, res)
 		}
@@ -39,7 +40,7 @@ func TestSearchEchoesFilteredFields(t *testing.T) {
 
 // A root filter echoes nestedSetParent from the side table.
 func TestSearchEchoesRootFilter(t *testing.T) {
-	res := renderPlan(t, planSearch(t, `{nestedSetParent < 0 && .a = 1}`), testPlannerContext(3))
+	_, res := renderSearch(t, `{nestedSetParent < 0 && .a = 1}`, testPlannerContext(3))
 	for _, want := range []string{
 		`(key IN ('a'))`,
 		`arraySort(arrayConcat(selected_attrs.kv, [('nestedSetParent', toString(ifNull(selected_nested_set.parent_, 0)))]))`,
@@ -67,16 +68,16 @@ func TestSearchRootFilterBeforeSpanCap(t *testing.T) {
 	if !strings.Contains(res, rootColumn) {
 		t.Errorf("root filter missing from the spanset stage:\n%s", res)
 	}
-	res = renderPlan(t, planSearch(t, query), testPlannerContext(3))
-	if n := strings.Count(res, "traces.parent_id"); n != 1 {
-		t.Errorf("root filter applied %d times, want once:\n%s", n, res)
+	ids, data := renderSearch(t, query, testPlannerContext(3))
+	if n := strings.Count(ids+data, "traces.parent_id"); n != 1 {
+		t.Errorf("root filter applied %d times, want once:\n%s\n%s", n, ids, data)
 	}
 }
 
 func TestAutocompleteRootFilterAppliesToTheResultSpans(t *testing.T) {
 	for kind, plan := range autocompletePlans(t, `{nestedSetParent < 0 && .a = 1}`) {
 		for i := 0; i < 2; i++ {
-			res := renderPlan(t, plan, testPlannerContext(3))
+			res := renderPlan(t, evaluating(plan), testPlannerContext(3))
 			if !strings.Contains(res, rootColumn) {
 				t.Errorf("%s, evaluation %d: root filter missing from the result spans:\n%s", kind, i+1, res)
 			}
@@ -85,7 +86,7 @@ func TestAutocompleteRootFilterAppliesToTheResultSpans(t *testing.T) {
 }
 
 func TestMetricsRootFilterAppliesToTheirSpans(t *testing.T) {
-	res := renderPlan(t, planMetrics(t, `{nestedSetParent < 0 && .a = 1}`), testPlannerContext(3))
+	res := renderPlan(t, planMetrics(t, `{nestedSetParent < 0 && .a = 1}`).Metrics, testPlannerContext(3))
 	if !strings.Contains(res, "metrics_traces.parent_id = '')") {
 		t.Errorf("root filter missing from the metrics spans:\n%s", res)
 	}

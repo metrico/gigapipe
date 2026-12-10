@@ -9,12 +9,10 @@ import (
 	"github.com/metrico/qryn/v5/reader/model"
 )
 
-// ComplexRequestProcessor reads main one portion of traces at a time and keeps
-// the top ctx.Limit by rank, so the result is the same at any portion count.
-// Every portion queries the requested time range.
+// ComplexRequestProcessor reads one portion of traces at a time, each over the
+// requested time range, and keeps the top ctx.Limit by rank.
 type ComplexRequestProcessor struct {
-	main shared.SQLRequestPlanner
-	read func(*shared.PlannerContext, shared.SQLRequestPlanner) ([]model.TraceInfo, error)
+	read func(*shared.PlannerContext) ([]model.TraceInfo, error)
 }
 
 func (t *ComplexRequestProcessor) Process(ctx *shared.PlannerContext,
@@ -25,7 +23,7 @@ func (t *ComplexRequestProcessor) Process(ctx *shared.PlannerContext,
 			Max: int(portions),
 			I:   int(i),
 		}
-		part, err := t.read(ctx, t.main)
+		part, err := t.read(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -55,22 +53,4 @@ func keepTop(traces []model.TraceInfo, limit int64) []model.TraceInfo {
 		return traces[:limit]
 	}
 	return traces
-}
-
-func (c *ComplexRequestProcessor) SetMain(main shared.SQLRequestPlanner) {
-	c.main = main
-}
-
-// readTraces runs main and collects its traces.
-func readTraces(ctx *shared.PlannerContext, main shared.SQLRequestPlanner) ([]model.TraceInfo, error) {
-	planner := &TraceQLRequestProcessor{main}
-	ch, err := planner.Process(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var res []model.TraceInfo
-	for traces := range ch {
-		res = append(res, traces...)
-	}
-	return res, nil
 }

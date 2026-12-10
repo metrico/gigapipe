@@ -18,9 +18,9 @@ func TestFieldExpressionErrors(t *testing.T) {
 	} {
 		t.Run(c.query, func(t *testing.T) {
 			q := mustParseQuery(t, c.query)
-			plan, err := Plan(q)
+			search, err := Plan(q)
 			if err == nil {
-				_, err = plan.Process(testPlannerContext(3))
+				_, err = search.Ids.Statement.Process(testPlannerContext(3))
 			}
 			if err == nil || err.Error() != c.err {
 				t.Errorf("search error = %v, want %s", err, c.err)
@@ -32,9 +32,9 @@ func TestFieldExpressionErrors(t *testing.T) {
 			if err == nil || err.Error() != c.err {
 				t.Errorf("metrics error = %v, want %s", err, c.err)
 			}
-			plan, err = PlanTagsV2(q)
+			plan, err := PlanTagsV2(q)
 			if err == nil {
-				_, err = plan.Process(testPlannerContext(3))
+				_, err = evaluating(plan).Process(testPlannerContext(3))
 			}
 			if err == nil || err.Error() != c.err {
 				t.Errorf("tags error = %v, want %s", err, c.err)

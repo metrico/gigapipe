@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ClickHouse/clickhouse-go/v2/ext"
 	"github.com/metrico/qryn/v5/reader/logql/logql_transpiler/shared"
 	"github.com/metrico/qryn/v5/reader/model"
 	"github.com/metrico/qryn/v5/reader/tempo"
@@ -48,6 +49,10 @@ func (t *TempoService) MetricsQueryRange(ctx context.Context, req *model.Metrics
 		return nil, err
 	}
 	planner, err := tempo.RangeSeries(plan, mreq, &resolvedByLabels)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := readMetricsIds(planCtx, plan)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +105,7 @@ func (t *TempoService) MetricsQueryRange(ctx context.Context, req *model.Metrics
 		})
 	}
 
-	err = queryMetrics(planCtx, planner, func(rows *stdsql.Rows) error {
+	err = ids.query(planCtx, planner, func(rows *stdsql.Rows) error {
 		var ts int64
 		var value float64
 		var values []float64
@@ -180,7 +185,7 @@ func (t *TempoService) MetricsQueryRange(ctx context.Context, req *model.Metrics
 	var exByLabels []string
 	exPlanner, err := tempo.GenericExemplars(plan, mreq, &exByLabels)
 	if err == nil && wantsExemplars(tq) {
-		_ = queryMetrics(planCtx, exPlanner, func(exRows *stdsql.Rows) error {
+		_ = ids.query(planCtx, exPlanner, func(exRows *stdsql.Rows) error {
 			var ts int64
 			var traceID string
 			var durNs int64
@@ -306,10 +311,14 @@ func (t *TempoService) MetricsQueryInstant(ctx context.Context, req *model.Metri
 	if err != nil {
 		return nil, err
 	}
+	ids, err := readMetricsIds(planCtx, plan)
+	if err != nil {
+		return nil, err
+	}
 
 	isQuantile := metricsFn.Fn == "quantile_over_time"
 	var result []model.MetricsInstantSeries
-	err = queryMetrics(planCtx, planner, func(rows *stdsql.Rows) error {
+	err = ids.query(planCtx, planner, func(rows *stdsql.Rows) error {
 		var value float64
 		var values []float64
 		byVals := make([]string, len(resolvedByLabels))
@@ -452,27 +461,41 @@ func attrsTable(planCtx *shared.PlannerContext) string {
 	return planCtx.TracesAttrsTable
 }
 
-// queryMetrics runs planner's query, passing each row to scan.
-func queryMetrics(planCtx *shared.PlannerContext, planner shared.SQLRequestPlanner, scan func(*stdsql.Rows) error) error {
-	query, err := planner.Process(planCtx)
-	if err != nil {
-		return err
+// metricsIds holds the external ids table a request's metrics statements
+// read: table is nil without an ids statement, and none is set when it lists
+// no span.
+type metricsIds struct {
+	table *ext.Table
+	none  bool
+}
+
+// readMetricsIds runs plan's ids statement, if it has one.
+func readMetricsIds(planCtx *shared.PlannerContext, plan *clickhouse_transpiler.MetricsPlan) (metricsIds, error) {
+	if plan.Ids == nil {
+		return metricsIds{}, nil
 	}
-	str, err := query.String(sql.DefaultCtx())
-	if err != nil {
-		return err
-	}
-	rows, err := planCtx.CHDb.QueryCtx(planCtx.Ctx, str)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		if err := scan(rows); err != nil {
-			return err
+	res := metricsIds{none: true}
+	var err error
+	res.table, err = clickhouse_transpiler.ReadIds(planCtx, *plan.Ids, func(rows *stdsql.Rows) (string, []string, error) {
+		var traceId string
+		var spanIds []string
+		if err := rows.Scan(&traceId, &spanIds); err != nil {
+			return "", nil, err
 		}
+		res.none = false
+		return traceId, spanIds, nil
+	})
+	return res, err
+}
+
+// query runs planner's statement over ids, passing each row to scan; nothing
+// runs when ids lists no span.
+func (ids metricsIds) query(planCtx *shared.PlannerContext, planner shared.SQLRequestPlanner,
+	scan func(*stdsql.Rows) error) error {
+	if ids.none {
+		return nil
 	}
-	return rows.Err()
+	return clickhouse_transpiler.QueryOverIds(planCtx, planner, ids.table, scan)
 }
 
 // executeHistogramRange handles histogram_over_time() queries.
@@ -492,11 +515,15 @@ func executeHistogramRange(
 	if err != nil {
 		return nil, err
 	}
+	ids, err := readMetricsIds(planCtx, plan)
+	if err != nil {
+		return nil, err
+	}
 
 	// Group by bucket_ns (power-of-2 upper bound) into separate series
 	seriesMap := make(map[uint64]*model.MetricsTimeSeries)
 
-	err = queryMetrics(planCtx, planner, func(rows *stdsql.Rows) error {
+	err = ids.query(planCtx, planner, func(rows *stdsql.Rows) error {
 		var ts int64
 		var bucketNs uint64
 		var count float64
@@ -567,7 +594,7 @@ func executeHistogramRange(
 	var exemplarRows []exRow
 	exPlanner, err := tempo.HistogramExemplars(plan, mreq)
 	if err == nil && wantsExemplars(tq) {
-		_ = queryMetrics(planCtx, exPlanner, func(exRows *stdsql.Rows) error {
+		_ = ids.query(planCtx, exPlanner, func(exRows *stdsql.Rows) error {
 			var ts int64
 			var bucketNs uint64
 			var traceID string
@@ -762,7 +789,11 @@ func queryCompare(tq *traceql_ir.Query, planCtx *shared.PlannerContext, add func
 	if err != nil {
 		return err
 	}
-	return queryMetrics(planCtx, plan.Metrics, func(rows *stdsql.Rows) error {
+	ids, err := readMetricsIds(planCtx, plan)
+	if err != nil {
+		return err
+	}
+	return clickhouse_transpiler.QueryOverIds(planCtx, plan.Metrics, ids.table, func(rows *stdsql.Rows) error {
 		var row tempo.CompareResultRow
 		if err := rows.Scan(&row.Key, &row.Val, &row.SelectionCount, &row.BaselineCount); err != nil {
 			return err

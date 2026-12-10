@@ -2,12 +2,14 @@ package clickhouse_transpiler
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/metrico/qryn/v5/reader/logql/logql_transpiler/shared"
 	traceql_ir "github.com/metrico/qryn/v5/reader/traceql/traceql_ir"
 )
 
-func Plan(query *traceql_ir.Query) (shared.SQLRequestPlanner, error) {
+// Plan plans a search for query.
+func Plan(query *traceql_ir.Query) (*SearchPlan, error) {
 	return (&planner{query: query}).plan()
 }
 
@@ -15,37 +17,53 @@ func PlanEval(query *traceql_ir.Query) (shared.SQLRequestPlanner, error) {
 	return (&planner{query: query}).planEval()
 }
 
+// AutocompleteResultTable is the external table of an autocomplete's ids.
+const AutocompleteResultTable = "_autocomplete_result"
+
+// AutocompletePlan reads tag names or values. Ids, when set, lists the result
+// spans by trace, and Data reads the attributes of those spans.
+type AutocompletePlan struct {
+	Ids  *IdsStatement
+	Data shared.SQLRequestPlanner
+}
+
 // PlanTagsV2 plans the attribute keys of the spans a search for query
 // returns, or of every span in range when AllSpans(query).
-func PlanTagsV2(query *traceql_ir.Query) (shared.SQLRequestPlanner, error) {
+func PlanTagsV2(query *traceql_ir.Query) (*AutocompletePlan, error) {
 	if AllSpans(query) {
-		return &AllTagsRequestPlanner{}, nil
+		return &AutocompletePlan{Data: &AllTagsRequestPlanner{}}, nil
 	}
-	return planAutocomplete(query, func(result shared.SQLRequestPlanner, prefix string) shared.SQLRequestPlanner {
-		return &SelectTagsPlanner{Result: result, Prefix: prefix}
-	})
+	return planAutocomplete(query, &SelectTagsPlanner{Ids: AutocompleteResultTable})
 }
 
 // PlanValuesV2 plans the values of attribute key of the spans a search for
 // query returns, or of every span in range when AllSpans(query).
-func PlanValuesV2(query *traceql_ir.Query, key string) (shared.SQLRequestPlanner, error) {
+func PlanValuesV2(query *traceql_ir.Query, key string) (*AutocompletePlan, error) {
 	if AllSpans(query) {
-		return &AllValuesRequestPlanner{Key: key}, nil
+		return &AutocompletePlan{Data: &AllValuesRequestPlanner{Key: key}}, nil
 	}
-	return planAutocomplete(query, func(result shared.SQLRequestPlanner, prefix string) shared.SQLRequestPlanner {
-		return &SelectValuesPlanner{Result: result, Prefix: prefix, Key: key}
-	})
+	return planAutocomplete(query, &SelectValuesPlanner{Ids: AutocompleteResultTable, Key: key})
 }
 
-// planAutocomplete plans the result spans of query and reads them with attrs.
-func planAutocomplete(query *traceql_ir.Query,
-	attrs func(result shared.SQLRequestPlanner, prefix string) shared.SQLRequestPlanner) (shared.SQLRequestPlanner, error) {
+// planAutocomplete plans the ids statement of query's result spans, which data
+// reads.
+func planAutocomplete(query *traceql_ir.Query, data shared.SQLRequestPlanner) (*AutocompletePlan, error) {
 	p := &planner{query: query}
 	result, err := p.planResult(false)
 	if err != nil {
 		return nil, err
 	}
-	return p.structuralGate(attrs(result, p.getPrefix())), nil
+	if !query.HasStructural() {
+		switch d := data.(type) {
+		case *SelectTagsPlanner:
+			d.Ids, d.Result = "", result
+		case *SelectValuesPlanner:
+			d.Ids, d.Result = "", result
+		}
+		return &AutocompletePlan{Data: data}, nil
+	}
+	ids := &IdsStatement{Table: AutocompleteResultTable, Statement: p.structuralGate(&spanIdsPlanner{Result: result})}
+	return &AutocompletePlan{Ids: ids, Data: data}, nil
 }
 
 // AllSpans reports whether query selects every span: no query, or a lone
@@ -89,7 +107,7 @@ type planner struct {
 	prefix int
 }
 
-func (p *planner) plan() (shared.SQLRequestPlanner, error) {
+func (p *planner) plan() (*SearchPlan, error) {
 	selected, err := spanValueKeys(p.query)
 	if err != nil {
 		return nil, err
@@ -98,15 +116,9 @@ func (p *planner) plan() (shared.SQLRequestPlanner, error) {
 	if err != nil {
 		return nil, err
 	}
-	res = &SearchSpansetPlanner{Main: res}
-
-	res = &IndexLimitPlanner{res}
-
-	res = NewTracesDataPlanner(res, selected)
-
-	res = &IndexLimitPlanner{res}
-
-	return p.structuralGate(res), nil
+	res = &IndexLimitPlanner{&SearchSpansetPlanner{Main: res}}
+	ids := IdsStatement{Table: "_search_result", Statement: p.structuralGate(res)}
+	return &SearchPlan{Ids: ids, Data: NewTracesDataPlanner(idsTablePlanner{ids.Table}, selected)}, nil
 }
 
 func (p *planner) planEval() (shared.SQLRequestPlanner, error) {
@@ -135,17 +147,25 @@ func (p *planner) planSpansetExpr(expr traceql_ir.SpansetExpr) (shared.SQLReques
 	return planSpansetTree(p, expr,
 		func(op *simpleExpressionPlanner) (shared.SQLRequestPlanner, error) { return op.planner() },
 		p.planPipeline,
-		func(op traceql_ir.SpansetOperator, lhs, rhs shared.SQLRequestPlanner) shared.SQLRequestPlanner {
+		func(expr *traceql_ir.SpansetOp, lhs, rhs shared.SQLRequestPlanner) shared.SQLRequestPlanner {
+			op := expr.Op
 			switch op {
 			case traceql_ir.OpAnd:
 				return &TraceAndPlanner{LHS: lhs, RHS: rhs, Prefix: p.getPrefix()}
 			case traceql_ir.OpOr:
+				if keepOperand(lhs, expr.LHS, expr.RHS) {
+					return lhs
+				}
+				if keepOperand(rhs, expr.RHS, expr.LHS) {
+					return rhs
+				}
 				return &TraceOrPlanner{LHS: lhs, RHS: rhs, Prefix: p.getPrefix()}
 			}
+			structural := structuralOp{Op: op, LHS: lhs, RHS: rhs, Prefix: p.getPrefix()}
 			if op.IsOneHop() {
-				return &OneHopPlanner{Op: op, LHS: lhs, RHS: rhs, Prefix: p.getPrefix()}
+				return &OneHopPlanner{structural}
 			}
-			return &TransitivePlanner{Op: op, LHS: lhs, RHS: rhs, Prefix: p.getPrefix()}
+			return &TransitivePlanner{structural}
 		})
 }
 
@@ -164,7 +184,7 @@ func (p *planner) pipelineEvals(pipeline *traceql_ir.Pipeline) ([]shared.SQLRequ
 					return []shared.SQLRequestPlanner{res}, err
 				},
 				p.pipelineEvals,
-				func(_ traceql_ir.SpansetOperator, lhs, rhs []shared.SQLRequestPlanner) []shared.SQLRequestPlanner {
+				func(_ *traceql_ir.SpansetOp, lhs, rhs []shared.SQLRequestPlanner) []shared.SQLRequestPlanner {
 					return append(lhs, rhs...)
 				})
 			if err != nil {
@@ -182,7 +202,7 @@ func (p *planner) pipelineEvals(pipeline *traceql_ir.Pipeline) ([]shared.SQLRequ
 func planSpansetTree[T any](p *planner, expr traceql_ir.SpansetExpr,
 	leaf func(*simpleExpressionPlanner) (T, error),
 	pipeline func(*traceql_ir.Pipeline) (T, error),
-	join func(traceql_ir.SpansetOperator, T, T) T) (T, error) {
+	join func(*traceql_ir.SpansetOp, T, T) T) (T, error) {
 	switch expr := expr.(type) {
 	case *traceql_ir.Group:
 		return planSpansetTree(p, expr.Expr, leaf, pipeline, join)
@@ -198,9 +218,40 @@ func planSpansetTree[T any](p *planner, expr traceql_ir.SpansetExpr,
 		if err != nil {
 			return zero, err
 		}
-		return join(expr.Op, lhs, rhs), nil
+		return join(expr, lhs, rhs), nil
 	}
 	return leaf(p.operand(expr.(*traceql_ir.Selector)))
+}
+
+// keepOperand makes planned, the plan of expr, also return every row of other
+// when expr is a structural operator and other repeats one of its operands. It
+// reports whether it did.
+func keepOperand(planned shared.SQLRequestPlanner, expr, other traceql_ir.SpansetExpr) bool {
+	op, ok := ungroup(expr).(*traceql_ir.SpansetOp)
+	if !ok || !op.Op.IsStructural() {
+		return false
+	}
+	structural := planned.(interface{ keep(operandSide) })
+	switch other = ungroup(other); {
+	case reflect.DeepEqual(ungroup(op.LHS), other):
+		structural.keep(sideLHS)
+	case reflect.DeepEqual(ungroup(op.RHS), other):
+		structural.keep(sideRHS)
+	default:
+		return false
+	}
+	return true
+}
+
+// ungroup strips the parentheses around expr.
+func ungroup(expr traceql_ir.SpansetExpr) traceql_ir.SpansetExpr {
+	for {
+		g, ok := expr.(*traceql_ir.Group)
+		if !ok {
+			return expr
+		}
+		expr = g.Expr
+	}
 }
 
 // operand plans one selector of a spanset expression.

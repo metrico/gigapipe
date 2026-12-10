@@ -1,6 +1,8 @@
 package traceql_transpiler
 
 import (
+	"database/sql"
+	"encoding/hex"
 	"fmt"
 	"strconv"
 	"time"
@@ -10,28 +12,16 @@ import (
 	traceql_ir "github.com/metrico/qryn/v5/reader/traceql/traceql_ir"
 	"github.com/metrico/qryn/v5/reader/traceql/traceql_transpiler/clickhouse_transpiler"
 	"github.com/metrico/qryn/v5/reader/utils/logger"
-	"github.com/metrico/qryn/v5/reader/utils/sql_select"
 )
 
+// TraceQLRequestProcessor runs a search: the ids statement, then the data
+// statement over its ids, unless there are none.
 type TraceQLRequestProcessor struct {
-	sqlPlanner shared.SQLRequestPlanner
+	plan *clickhouse_transpiler.SearchPlan
 }
 
-func (t TraceQLRequestProcessor) Process(ctx *shared.PlannerContext) (chan []model.TraceInfo, error) {
-	sqlReq, err := t.sqlPlanner.Process(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	strReq, err := sqlReq.String(&sql_select.Ctx{
-		Params: map[string]sql_select.SQLObject{},
-		Result: map[string]sql_select.SQLObject{},
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	traces, err := t.read(ctx, strReq)
+func (t *TraceQLRequestProcessor) Process(ctx *shared.PlannerContext) (chan []model.TraceInfo, error) {
+	traces, err := t.read(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -45,81 +35,126 @@ func (t TraceQLRequestProcessor) Process(ctx *shared.PlannerContext) (chan []mod
 	return res, nil
 }
 
-// read runs the search query and reads every trace, so that an error raised
-// while ClickHouse streams the result fails the request.
-func (t TraceQLRequestProcessor) read(ctx *shared.PlannerContext, strReq string) ([]model.TraceInfo, error) {
-	rows, err := ctx.CHDb.QueryCtx(ctx.Ctx, strReq)
+// read reads every trace, so that an error raised while ClickHouse streams a
+// result fails the request.
+func (t *TraceQLRequestProcessor) read(ctx *shared.PlannerContext) ([]model.TraceInfo, error) {
+	found := map[string]foundTrace{}
+	ids, err := clickhouse_transpiler.ReadIds(ctx, t.plan.Ids, func(rows *sql.Rows) (string, []string, error) {
+		return scanFound(rows, found)
+	})
+	if err != nil || len(found) == 0 {
+		return nil, err
+	}
+	var res []model.TraceInfo
+	err = clickhouse_transpiler.QueryOverIds(ctx, t.plan.Data, ids, func(rows *sql.Rows) error {
+		trace, err := scanTrace(rows, found)
+		res = append(res, trace)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	return res, nil
+}
 
-	var res []model.TraceInfo
-	for rows.Next() {
-		var (
-			traceId           string
-			spanIds           []string
-			durationsNs       []int64
-			timestampsNs      []int64
-			startTimeUnixNano int64
-			traceDurationMs   int64
-			rootServiceName   string
-			rootTraceName     string
-			spansetSpanIds    [][]string
-			matched           []int64
-			attrNames         [][]string
-			attrTypes         [][]string
-			attrValues        [][]float64
-			attrTexts         [][]string
-			spanAttrKeys      [][]string
-			spanAttrVals      [][]string
-			newest            int64
-		)
-		err = rows.Scan(&traceId, &spanIds, &durationsNs, &timestampsNs,
-			&startTimeUnixNano, &traceDurationMs, &rootServiceName, &rootTraceName,
-			&spansetSpanIds, &matched, &attrNames, &attrTypes, &attrValues, &attrTexts,
-			&spanAttrKeys, &spanAttrVals, &newest)
-		if err != nil {
-			logger.Error("ERROR[TRP#1]: ", err)
-			return nil, err
-		}
-		spans := make(map[string]model.SpanInfo, len(spanIds))
-		for i, spanId := range spanIds {
-			span := searchSpan(spanId, durationsNs[i], timestampsNs[i])
-			if i < len(spanAttrKeys) {
-				addSelected(&span, spanAttrKeys[i], spanAttrVals[i])
-			}
-			spans[spanId] = span
-		}
-		trace := model.TraceInfo{
-			TraceID:           traceId,
-			RootServiceName:   rootServiceName,
-			RootTraceName:     rootTraceName,
-			StartTimeUnixNano: fmt.Sprintf("%d", startTimeUnixNano),
-			DurationMs:        traceDurationMs,
-			SpanSets:          make([]model.SpanSet, len(spansetSpanIds)),
-			Newest:            newest,
-		}
-		for i, ids := range spansetSpanIds {
-			set := model.SpanSet{
-				Spans:      make([]model.SpanInfo, 0, len(ids)),
-				Matched:    int(matched[i]),
-				Attributes: spanSetAttrs(attrNames[i], attrTypes[i], attrValues[i], attrTexts[i]),
-			}
-			for _, id := range ids {
-				if span, ok := spans[id]; ok {
-					set.Spans = append(set.Spans, span)
-				}
-			}
-			sortSpans(set.Spans)
-			trace.SpanSets[i] = set
-		}
-		if len(trace.SpanSets) > 0 {
-			trace.SpanSet = trace.SpanSets[0]
-		}
-		res = append(res, trace)
+// foundTrace is what the ids statement returns of a trace besides its ids.
+type foundTrace struct {
+	spansets []foundSpanset
+	newest   int64
+}
+
+// foundSpanset is a spanset with its listed span ids in hex.
+type foundSpanset struct {
+	spanIds    []string
+	matched    int
+	attributes []model.SpanSetAttr
+}
+
+// scanFound reads a row of the ids statement, adding the trace to found by
+// its hex id.
+func scanFound(rows *sql.Rows, found map[string]foundTrace) (traceId string, spanIds []string, err error) {
+	var (
+		spansetSpanIds [][]string
+		matched        []int64
+		attrNames      [][]string
+		attrTypes      [][]string
+		attrValues     [][]float64
+		attrTexts      [][]string
+		newest         int64
+	)
+	if err = rows.Scan(&traceId, &spanIds, &spansetSpanIds, &matched,
+		&attrNames, &attrTypes, &attrValues, &attrTexts, &newest); err != nil {
+		logger.Error("ERROR[TRP#2]: ", err)
+		return "", nil, err
 	}
-	return res, rows.Err()
+	spansets := make([]foundSpanset, len(spansetSpanIds))
+	for i, ids := range spansetSpanIds {
+		spansets[i] = foundSpanset{
+			spanIds:    ids,
+			matched:    int(matched[i]),
+			attributes: spanSetAttrs(attrNames[i], attrTypes[i], attrValues[i], attrTexts[i]),
+		}
+	}
+	found[hex.EncodeToString([]byte(traceId))] = foundTrace{spansets: spansets, newest: newest}
+	return traceId, spanIds, nil
+}
+
+// scanTrace reads a row of the data statement: a trace of found.
+func scanTrace(rows *sql.Rows, found map[string]foundTrace) (model.TraceInfo, error) {
+	var (
+		traceId           string
+		spanIds           []string
+		durationsNs       []int64
+		timestampsNs      []int64
+		startTimeUnixNano int64
+		traceDurationMs   int64
+		rootServiceName   string
+		rootTraceName     string
+		spanAttrKeys      [][]string
+		spanAttrVals      [][]string
+	)
+	if err := rows.Scan(&traceId, &spanIds, &durationsNs, &timestampsNs,
+		&startTimeUnixNano, &traceDurationMs, &rootServiceName, &rootTraceName,
+		&spanAttrKeys, &spanAttrVals); err != nil {
+		logger.Error("ERROR[TRP#1]: ", err)
+		return model.TraceInfo{}, err
+	}
+	spans := make(map[string]model.SpanInfo, len(spanIds))
+	for i, spanId := range spanIds {
+		span := searchSpan(spanId, durationsNs[i], timestampsNs[i])
+		if i < len(spanAttrKeys) {
+			addSelected(&span, spanAttrKeys[i], spanAttrVals[i])
+		}
+		spans[spanId] = span
+	}
+	spansets := found[traceId].spansets
+	trace := model.TraceInfo{
+		TraceID:           traceId,
+		RootServiceName:   rootServiceName,
+		RootTraceName:     rootTraceName,
+		StartTimeUnixNano: fmt.Sprintf("%d", startTimeUnixNano),
+		DurationMs:        traceDurationMs,
+		SpanSets:          make([]model.SpanSet, len(spansets)),
+		Newest:            found[traceId].newest,
+	}
+	for i, s := range spansets {
+		set := model.SpanSet{
+			Spans:      make([]model.SpanInfo, 0, len(s.spanIds)),
+			Matched:    s.matched,
+			Attributes: s.attributes,
+		}
+		for _, id := range s.spanIds {
+			if span, ok := spans[id]; ok {
+				set.Spans = append(set.Spans, span)
+			}
+		}
+		sortSpans(set.Spans)
+		trace.SpanSets[i] = set
+	}
+	if len(trace.SpanSets) > 0 {
+		trace.SpanSet = trace.SpanSets[0]
+	}
+	return trace, nil
 }
 
 // searchSpan builds a search-result span without selected values.

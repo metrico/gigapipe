@@ -13,6 +13,7 @@ import (
 	"github.com/metrico/qryn/v5/reader/model"
 	traceql_ir "github.com/metrico/qryn/v5/reader/traceql/traceql_ir"
 	"github.com/metrico/qryn/v5/reader/traceql/traceql_transpiler/clickhouse_transpiler"
+	dbversion "github.com/metrico/qryn/v5/reader/utils/dbVersion"
 )
 
 func parse(t *testing.T, query string) *traceql_ir.Query {
@@ -38,8 +39,8 @@ func TestAutocompleteWithoutSelectorReadsEveryKeyAndValue(t *testing.T) {
 		if !ok {
 			t.Fatalf("tags v2 of %q is %T", query, tags)
 		}
-		if _, ok := p.main.(*clickhouse_transpiler.AllTagsRequestPlanner); !ok {
-			t.Errorf("tags v2 of %q reads %T", query, p.main)
+		if _, ok := p.plan.Data.(*clickhouse_transpiler.AllTagsRequestPlanner); !ok || p.plan.Ids != nil {
+			t.Errorf("tags v2 of %q reads %#v", query, p.plan)
 		}
 
 		values, err := PlanValuesV2(parse(t, query), "k")
@@ -50,8 +51,8 @@ func TestAutocompleteWithoutSelectorReadsEveryKeyAndValue(t *testing.T) {
 		if !ok {
 			t.Fatalf("values v2 of %q is %T", query, values)
 		}
-		if v, ok := p.main.(*clickhouse_transpiler.AllValuesRequestPlanner); !ok || v.Key != "k" {
-			t.Errorf("values v2 of %q reads %#v, want every value of k", query, p.main)
+		if v, ok := p.plan.Data.(*clickhouse_transpiler.AllValuesRequestPlanner); !ok || v.Key != "k" || p.plan.Ids != nil {
+			t.Errorf("values v2 of %q reads %#v, want every value of k", query, p.plan)
 		}
 	}
 }
@@ -148,13 +149,13 @@ func suggest(t *testing.T, db *suggestionsDB, limit int64, maxBytes int) ([]stri
 	db.db = sql.OpenDB(db)
 	t.Cleanup(func() { db.db.Close() })
 	ctx := &shared.PlannerContext{Ctx: t.Context(), CHDb: db, Limit: limit, AutocompleteMaxBytes: maxBytes}
-	main := &clickhouse_transpiler.AllTagsRequestPlanner{}
+	plan := &clickhouse_transpiler.AutocompletePlan{Data: &clickhouse_transpiler.AllTagsRequestPlanner{}}
 	var ch chan []string
 	var err error
 	if len(db.reads) == 1 {
-		ch, err = (&autocompleteRequestProcessor{main: main}).Process(ctx)
+		ch, err = (&autocompleteRequestProcessor{plan: plan}).Process(ctx)
 	} else {
-		ch, err = (&complexAutocompleteRequestProcessor{main: main}).Process(ctx, int64(len(db.reads)))
+		ch, err = (&complexAutocompleteRequestProcessor{plan: plan}).Process(ctx, int64(len(db.reads)))
 	}
 	if err != nil {
 		return nil, err
@@ -233,5 +234,85 @@ func TestSuggestionsReturnAReadError(t *testing.T) {
 		if _, err := suggest(t, &suggestionsDB{reads: reads, err: boom}, 10, 4); !errors.Is(err, boom) {
 			t.Errorf("%v: error %v, want %v", reads, err, boom)
 		}
+	}
+}
+
+// idsThenValuesConn answers the first query with ids rows, the rest with vals;
+// with noIds, every query with vals.
+type idsThenValuesConn struct {
+	driver.Conn
+	ids     [][]driver.Value
+	noIds   bool
+	vals    []string
+	queries *int
+}
+
+func (c idsThenValuesConn) Close() error { return nil }
+
+func (c idsThenValuesConn) QueryContext(context.Context, string, []driver.NamedValue) (driver.Rows, error) {
+	*c.queries++
+	if *c.queries == 1 && !c.noIds {
+		return &tableRows{cols: []string{"trace_id", "span_id"}, rows: slices.Clone(c.ids)}, nil
+	}
+	rows := &tableRows{cols: []string{"val"}}
+	for _, v := range c.vals {
+		rows.rows = append(rows.rows, []driver.Value{v})
+	}
+	return rows, nil
+}
+
+func (c idsThenValuesConn) Connect(context.Context) (driver.Conn, error) { return c, nil }
+func (c idsThenValuesConn) Driver() driver.Driver                        { return nil }
+
+type tableRows struct {
+	cols []string
+	rows [][]driver.Value
+}
+
+func (r *tableRows) Columns() []string { return r.cols }
+func (r *tableRows) Close() error      { return nil }
+func (r *tableRows) Next(dest []driver.Value) error {
+	if len(r.rows) == 0 {
+		return io.EOF
+	}
+	copy(dest, r.rows[0])
+	r.rows = r.rows[1:]
+	return nil
+}
+
+// A filtered request with a structural operator reads its ids, then the values
+// of their spans; ids that list no span read nothing more. Without one, it reads
+// the values in one statement.
+func TestFilteredSuggestionsReadIdsFirst(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		query   string
+		ids     [][]driver.Value
+		want    []string
+		queries int
+	}{
+		{"ids", `{.a = 1} >> {.b = 2}`, [][]driver.Value{{"0123456789abcdef", []string{"01234567"}}}, []string{"a", "b"}, 2},
+		{"no ids", `{.a = 1} >> {.b = 2}`, nil, nil, 1},
+		{"not structural", `{.a = 1}`, nil, []string{"a", "b"}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			queries := 0
+			db := sql.OpenDB(idsThenValuesConn{ids: tc.ids, noIds: tc.name == "not structural", vals: []string{"b", "a"},
+				queries: &queries})
+			t.Cleanup(func() { _ = db.Close() })
+			plan, err := clickhouse_transpiler.PlanValuesV2(parse(t, tc.query), "k")
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := &shared.PlannerContext{Ctx: t.Context(), CHDb: estimateDB{db: db}, Limit: 10,
+				VersionInfo: map[string]int64{dbversion.CapStructuralQueries: 0}}
+			ch, err := (&autocompleteRequestProcessor{plan: plan}).Process(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := <-ch; !slices.Equal(got, tc.want) || queries != tc.queries {
+				t.Errorf("got %v in %d queries, want %v in %d", got, queries, tc.want, tc.queries)
+			}
+		})
 	}
 }

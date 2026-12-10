@@ -19,9 +19,9 @@ func describePlan(t *testing.T, p shared.SQLRequestPlanner) string {
 	case *TraceOrPlanner:
 		return fmt.Sprintf("or(%s,%s)", describePlan(t, p.LHS), describePlan(t, p.RHS))
 	case *OneHopPlanner:
-		return fmt.Sprintf("%s(%s,%s)", p.Op, describePlan(t, p.LHS), describePlan(t, p.RHS))
+		return fmt.Sprintf("%s(%s,%s)%s", p.Op, describePlan(t, p.LHS), describePlan(t, p.RHS), keptSide[p.Keep])
 	case *TransitivePlanner:
-		return fmt.Sprintf("%s(%s,%s)", p.Op, describePlan(t, p.LHS), describePlan(t, p.RHS))
+		return fmt.Sprintf("%s(%s,%s)%s", p.Op, describePlan(t, p.LHS), describePlan(t, p.RHS), keptSide[p.Keep])
 	case *AllSpansPlanner:
 		return "{}"
 	case *AttrlessConditionPlanner:
@@ -53,6 +53,8 @@ func describePlan(t *testing.T, p shared.SQLRequestPlanner) string {
 	t.Fatalf("unexpected expression planner %T", p)
 	return ""
 }
+
+var keptSide = map[operandSide]string{sideLHS: "+lhs", sideRHS: "+rhs"}
 
 func TestSearchPlansSpansetOperatorTree(t *testing.T) {
 	for _, c := range []struct{ query, want string }{

@@ -85,7 +85,7 @@ func (p *fieldPivot) read(ctx *shared.PlannerContext, spans sql.ISelect, alias s
 	}
 	withAttrs := sql.NewWith(spans, alias+"_attrs")
 	a := withAttrs.GetAlias()
-	traceIds := traceIdsOf(withAttrs)
+	traceIds := p.traceIds(spans)
 	names := []string{"trace_id", "span_id", "timestamp_ns", "duration"}
 	for _, k := range p.keys {
 		names = append(names, p.column(k))
@@ -101,14 +101,14 @@ func (p *fieldPivot) read(ctx *shared.PlannerContext, spans sql.ISelect, alias s
 	}
 	switch {
 	case joinsRoot:
-		withRoot := sql.NewWith(sql.NewSelect().
+		withRoot := sql.NewWith(keepPortion(ctx, sql.NewSelect().
 			Select(
 				sql.NewSimpleCol("traces.trace_id", "trace_id"),
 				sql.NewSimpleCol("traces.span_id", "span_id"),
 				sql.NewSimpleCol(rootColumn, "root")).
 			From(sql.NewSimpleCol(tracesTable(ctx), "traces")).
 			AndWhere(inSubquery(ctx, sql.NewRawObject("traces.trace_id"), traceIds)).
-			GroupBy(sql.NewRawObject("traces.trace_id"), sql.NewRawObject("traces.span_id")), alias+"_root")
+			GroupBy(sql.NewRawObject("traces.trace_id"), sql.NewRawObject("traces.span_id"))), alias+"_root")
 		r := withRoot.GetAlias()
 		cols = append(cols, sql.NewSimpleCol(fmt.Sprintf("ifNull(%s.root, 0)", r), "_root"))
 		withs = append(withs, withRoot)
@@ -122,6 +122,20 @@ func (p *fieldPivot) read(ctx *shared.PlannerContext, spans sql.ISelect, alias s
 	}
 	pivot = sql.NewWith(res, alias)
 	return append(withs, pivot), pivot
+}
+
+// table is the alias of the table that spans() reads.
+func (p *fieldPivot) table() string {
+	if len(p.keys) == 0 {
+		return "traces"
+	}
+	return "traces_idx"
+}
+
+// traceIds selects the trace ids of the rows that spans groups.
+func (p *fieldPivot) traceIds(spans sql.ISelect) sql.ISelect {
+	id := sql.NewRawObject(p.table() + ".trace_id")
+	return sql.NewSelect().Select(id).From(spans.GetFrom()).AndWhere(spans.GetWhere()).GroupBy(id)
 }
 
 // attrsWhere selects the attribute rows of the pivot's keys in range.

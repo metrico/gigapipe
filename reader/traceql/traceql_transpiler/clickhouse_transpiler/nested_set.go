@@ -58,7 +58,7 @@ func nestedSetValues(ctx *shared.PlannerContext, cols []nestedSetCol, traceIds, 
 	if spanIds != nil {
 		res.AndWhere(inSubquery(ctx, sql.NewRawObject("(ns.trace_id, ns.span_id)"), spanIds))
 	}
-	return sql.NewWith(res, alias)
+	return sql.NewWith(keepPortion(ctx, res), alias)
 }
 
 // nestedSetJoin is a nestedSetValues CTE, its value columns and its left

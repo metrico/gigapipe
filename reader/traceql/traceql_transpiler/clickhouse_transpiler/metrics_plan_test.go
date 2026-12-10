@@ -17,7 +17,7 @@ func countSpans(spans *sql.With) (sql.ISelect, error) {
 		From(sql.NewWithRef(spans)), nil
 }
 
-func planMetrics(t *testing.T, query string) shared.SQLRequestPlanner {
+func planMetrics(t *testing.T, query string) *MetricsPlan {
 	t.Helper()
 	q, err := traceql_ir.Parse(query + " | rate()")
 	if err != nil {
@@ -30,25 +30,41 @@ func planMetrics(t *testing.T, query string) shared.SQLRequestPlanner {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return plan.Metrics
+	return plan
 }
 
 // metricsResult unwraps a metrics plan down to its evaluated expression: nil
-// for a read that filters its spans itself.
-func metricsResult(t *testing.T, plan shared.SQLRequestPlanner) (structural bool, expr shared.SQLRequestPlanner) {
+// for a read that filters its spans itself. A plan with an ids statement
+// evaluates it there, and its metrics statement reads only the ids.
+func metricsResult(t *testing.T, plan *MetricsPlan) (structural bool, expr shared.SQLRequestPlanner) {
 	t.Helper()
-	if s, ok := plan.(*StructuralQueryPlanner); ok {
+	m, ok := plan.Metrics.(*metricsPlanner)
+	if s, isGate := plan.Metrics.(*StructuralQueryPlanner); isGate {
 		structural = true
-		plan = s.Main
+		m, ok = s.Main.(*metricsPlanner)
 	}
-	m, ok := plan.(*metricsPlanner)
 	if !ok {
-		t.Fatalf("metrics plan is %T", plan)
+		t.Fatalf("metrics plan is %T", plan.Metrics)
 	}
 	if m.Spans.OnePass != nil {
 		return structural, nil
 	}
-	return structural, m.Spans.Result
+	if plan.Ids == nil {
+		return structural, m.Spans.Result
+	}
+	if structural || m.Spans.Result != nil || m.Spans.Ids != plan.Ids.Table {
+		t.Fatalf("metrics statement of a plan with ids evaluates its spans itself")
+	}
+	ids := plan.Ids.Statement
+	if s, isGate := ids.(*StructuralQueryPlanner); isGate {
+		structural = true
+		ids = s.Main
+	}
+	spanIds, ok := ids.(*spanIdsPlanner)
+	if !ok {
+		t.Fatalf("ids statement is %T", ids)
+	}
+	return structural, spanIds.Result
 }
 
 // Metrics count the spans search returns: the same evaluated expression. A

@@ -38,11 +38,8 @@ func (s *groupByStage) process(ctx *shared.PlannerContext, alias string, prev, _
 	if err != nil {
 		return nil, err
 	}
-	spans := pivot.spans(ctx)
-	table := "traces_idx"
-	if len(pivot.keys) == 0 {
-		table = "traces"
-	}
+	spans := keepPortion(ctx, pivot.spans(ctx))
+	table := pivot.table()
 	prevTraces := sql.NewSelect().Select(sql.NewRawObject("trace_id")).From(sql.NewWithRef(prev))
 	prevSpans := sql.NewSelect().Select(sql.NewRawObject("trace_id"), sql.NewRawObject("span_id")).From(sql.NewWithRef(prev))
 	spans.AndWhere(

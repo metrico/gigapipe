@@ -1,6 +1,9 @@
 package traceql_transpiler
 
 import (
+	"context"
+	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"slices"
@@ -11,6 +14,7 @@ import (
 
 	"github.com/metrico/qryn/v5/reader/logql/logql_transpiler/shared"
 	"github.com/metrico/qryn/v5/reader/model"
+	"github.com/metrico/qryn/v5/reader/utils/sql_select"
 )
 
 type portionRead struct {
@@ -20,8 +24,8 @@ type portionRead struct {
 
 // fakeTracesRead records each portion's context and answers the portion with
 // traceCount traces.
-func fakeTracesRead(traceCount int, reads *[]portionRead) func(*shared.PlannerContext, shared.SQLRequestPlanner) ([]model.TraceInfo, error) {
-	return func(ctx *shared.PlannerContext, _ shared.SQLRequestPlanner) ([]model.TraceInfo, error) {
+func fakeTracesRead(traceCount int, reads *[]portionRead) func(*shared.PlannerContext) ([]model.TraceInfo, error) {
+	return func(ctx *shared.PlannerContext) ([]model.TraceInfo, error) {
 		i := len(*reads)
 		*reads = append(*reads, portionRead{ctx.From, ctx.RandomFilter})
 		res := make([]model.TraceInfo, traceCount)
@@ -32,7 +36,7 @@ func fakeTracesRead(traceCount int, reads *[]portionRead) func(*shared.PlannerCo
 	}
 }
 
-func portionedTraces(read func(*shared.PlannerContext, shared.SQLRequestPlanner) ([]model.TraceInfo, error)) *TraceQLComplexityEvaluator[model.TraceInfo] {
+func portionedTraces(read func(*shared.PlannerContext) ([]model.TraceInfo, error)) *TraceQLComplexityEvaluator[model.TraceInfo] {
 	return &TraceQLComplexityEvaluator[model.TraceInfo]{
 		threshold:               10,
 		complexRequestProcessor: &ComplexRequestProcessor{read: read},
@@ -79,7 +83,7 @@ func ranked(id string, newest, start int64) model.TraceInfo {
 // mergedPortions runs a request whose portions answer with parts: its trace ids.
 func mergedPortions(t *testing.T, limit int64, parts ...[]model.TraceInfo) []string {
 	t.Helper()
-	read := func(ctx *shared.PlannerContext, _ shared.SQLRequestPlanner) ([]model.TraceInfo, error) {
+	read := func(ctx *shared.PlannerContext) ([]model.TraceInfo, error) {
 		return parts[ctx.RandomFilter.I], nil
 	}
 	ctx := &shared.PlannerContext{Limit: limit}
@@ -208,7 +212,7 @@ func TestPortionsWithEqualStartsSortByTraceID(t *testing.T) {
 
 func TestPortionReadErrorFailsTheRequest(t *testing.T) {
 	boom := errors.New("boom")
-	read := func(*shared.PlannerContext, shared.SQLRequestPlanner) ([]model.TraceInfo, error) {
+	read := func(*shared.PlannerContext) ([]model.TraceInfo, error) {
 		return nil, boom
 	}
 	_, err := portionedTraces(read).ProcessComplexReq(&shared.PlannerContext{}, 25)
@@ -225,8 +229,6 @@ func (p *portionCountRecorder) Process(_ *shared.PlannerContext, portions int64)
 	p.portions = portions
 	return nil, nil
 }
-
-func (p *portionCountRecorder) SetMain(shared.SQLRequestPlanner) {}
 
 func TestPortionCountRoundsComplexityUpToThreshold(t *testing.T) {
 	for _, tc := range []struct{ complexity, want int64 }{{10, 1}, {11, 2}, {25, 3}} {
@@ -263,8 +265,6 @@ func (s *simpleRequestRecorder) Process(*shared.PlannerContext) (chan []string, 
 	s.calls++
 	return nil, nil
 }
-
-func (s *simpleRequestRecorder) SetMain(shared.SQLRequestPlanner) {}
 
 func TestRequestPortionsOnlyOverTheBudget(t *testing.T) {
 	for _, tc := range []struct {
@@ -339,5 +339,78 @@ func TestRequestWithinTheBudgetLogsNothing(t *testing.T) {
 	}
 	if len(*lines) != 0 {
 		t.Errorf("got %q, want no line", *lines)
+	}
+}
+
+// estimateRows returns one row per count, then ends with err.
+type estimateRows struct {
+	counts []int64
+	err    error
+}
+
+func (r *estimateRows) Columns() []string { return []string{"_count"} }
+func (r *estimateRows) Close() error      { return nil }
+func (r *estimateRows) Next(dest []driver.Value) error {
+	if len(r.counts) == 0 {
+		return r.err
+	}
+	dest[0], r.counts = r.counts[0], r.counts[1:]
+	return nil
+}
+
+type estimateConn struct {
+	driver.Conn
+	counts []int64
+	err    error
+}
+
+func (c estimateConn) QueryContext(context.Context, string, []driver.NamedValue) (driver.Rows, error) {
+	return &estimateRows{counts: slices.Clone(c.counts), err: c.err}, nil
+}
+
+func (c estimateConn) Close() error { return nil }
+
+type estimateConnector struct {
+	counts []int64
+	err    error
+}
+
+func (c estimateConnector) Connect(context.Context) (driver.Conn, error) {
+	return estimateConn{counts: c.counts, err: c.err}, nil
+}
+
+func (c estimateConnector) Driver() driver.Driver { return nil }
+
+type estimateDB struct {
+	model.ISqlxDB
+	db *sql.DB
+}
+
+func (d estimateDB) QueryCtx(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	return d.db.QueryContext(ctx, query, args...)
+}
+
+type selectOne struct{}
+
+func (selectOne) Process(*shared.PlannerContext) (sql_select.ISelect, error) {
+	return sql_select.NewSelect().Select(sql_select.NewRawObject("1")), nil
+}
+
+// A shard failing after another returned its estimate fails the request.
+func TestEstimateReadFailureFailsTheRequest(t *testing.T) {
+	failure := errors.New("shard failed")
+	db := sql.OpenDB(estimateConnector{counts: []int64{1}, err: failure})
+	t.Cleanup(func() { _ = db.Close() })
+	simple, portioned := &simpleRequestRecorder{}, &portionCountRecorder{}
+	evaluator := &TraceQLComplexityEvaluator[string]{
+		threshold: 10, simpleRequestProcessor: simple, complexRequestProcessor: portioned,
+		evaluateComplexityPlanner: selectOne{},
+	}
+	ctx := &shared.PlannerContext{Ctx: context.Background(), CHDb: estimateDB{db: db}}
+	if _, err := evaluator.Process(ctx); !errors.Is(err, failure) {
+		t.Errorf("Process returned %v, want %v", err, failure)
+	}
+	if simple.calls != 0 || portioned.portions != 0 {
+		t.Errorf("read the request after a failed estimate")
 	}
 }
