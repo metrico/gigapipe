@@ -34,7 +34,7 @@ func TestFieldExpressionErrors(t *testing.T) {
 			}
 			plan, err := PlanTagsV2(q)
 			if err == nil {
-				_, err = plan.Ids.Statement.Process(testPlannerContext(3))
+				_, err = evaluating(plan).Process(testPlannerContext(3))
 			}
 			if err == nil || err.Error() != c.err {
 				t.Errorf("tags error = %v, want %s", err, c.err)

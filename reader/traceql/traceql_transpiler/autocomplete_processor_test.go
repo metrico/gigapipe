@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	dbversion "github.com/metrico/qryn/v5/reader/utils/dbVersion"
 	"io"
 	"slices"
 	"testing"
@@ -236,10 +237,12 @@ func TestSuggestionsReturnAReadError(t *testing.T) {
 	}
 }
 
-// idsThenValuesConn answers the first query with ids rows, the rest with vals.
+// idsThenValuesConn answers the first query with ids rows, the rest with vals;
+// with noIds, every query with vals.
 type idsThenValuesConn struct {
 	driver.Conn
 	ids     [][]driver.Value
+	noIds   bool
 	vals    []string
 	queries *int
 }
@@ -248,7 +251,7 @@ func (c idsThenValuesConn) Close() error { return nil }
 
 func (c idsThenValuesConn) QueryContext(context.Context, string, []driver.NamedValue) (driver.Rows, error) {
 	*c.queries++
-	if *c.queries == 1 {
+	if *c.queries == 1 && !c.noIds {
 		return &tableRows{cols: []string{"trace_id", "span_id"}, rows: slices.Clone(c.ids)}, nil
 	}
 	rows := &tableRows{cols: []string{"val"}}
@@ -277,27 +280,32 @@ func (r *tableRows) Next(dest []driver.Value) error {
 	return nil
 }
 
-// A filtered request reads its ids, then the values of their spans; ids that
-// list no span read nothing more.
+// A filtered request with a structural operator reads its ids, then the values
+// of their spans; ids that list no span read nothing more. Without one, it reads
+// the values in one statement.
 func TestFilteredSuggestionsReadIdsFirst(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
+		query   string
 		ids     [][]driver.Value
 		want    []string
 		queries int
 	}{
-		{"ids", [][]driver.Value{{"0123456789abcdef", []string{"01234567"}}}, []string{"a", "b"}, 2},
-		{"no ids", nil, nil, 1},
+		{"ids", `{.a = 1} >> {.b = 2}`, [][]driver.Value{{"0123456789abcdef", []string{"01234567"}}}, []string{"a", "b"}, 2},
+		{"no ids", `{.a = 1} >> {.b = 2}`, nil, nil, 1},
+		{"not structural", `{.a = 1}`, nil, []string{"a", "b"}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			queries := 0
-			db := sql.OpenDB(idsThenValuesConn{ids: tc.ids, vals: []string{"b", "a"}, queries: &queries})
+			db := sql.OpenDB(idsThenValuesConn{ids: tc.ids, noIds: tc.name == "not structural", vals: []string{"b", "a"},
+				queries: &queries})
 			t.Cleanup(func() { _ = db.Close() })
-			plan, err := clickhouse_transpiler.PlanValuesV2(parse(t, `{.a = 1}`), "k")
+			plan, err := clickhouse_transpiler.PlanValuesV2(parse(t, tc.query), "k")
 			if err != nil {
 				t.Fatal(err)
 			}
-			ctx := &shared.PlannerContext{Ctx: t.Context(), CHDb: estimateDB{db: db}, Limit: 10}
+			ctx := &shared.PlannerContext{Ctx: t.Context(), CHDb: estimateDB{db: db}, Limit: 10,
+				VersionInfo: map[string]int64{dbversion.CapStructuralQueries: 0}}
 			ch, err := (&autocompleteRequestProcessor{plan: plan}).Process(ctx)
 			if err != nil {
 				t.Fatal(err)

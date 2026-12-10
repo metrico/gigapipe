@@ -45,14 +45,20 @@ func traceIDPortion(n, i int) []idRange {
 
 // traceIDPortionSQL is the condition on trace_id of traceIDPortion(n, i).
 func traceIDPortionSQL(n, i int) string {
+	return traceIDPortionSQLOf("trace_id", n, i)
+}
+
+// traceIDPortionSQLOf is the condition on the trace id column col of
+// traceIDPortion(n, i).
+func traceIDPortionSQLOf(col string, n, i int) string {
 	var ranges []string
 	for _, r := range traceIDPortion(n, i) {
 		var conds []string
 		if r.lo != ([16]byte{}) {
-			conds = append(conds, fmt.Sprintf("trace_id >= unhex('%x')", r.lo))
+			conds = append(conds, fmt.Sprintf("%s >= unhex('%x')", col, r.lo))
 		}
 		if r.hi != nil {
-			conds = append(conds, fmt.Sprintf("trace_id < unhex('%x')", *r.hi))
+			conds = append(conds, fmt.Sprintf("%s < unhex('%x')", col, *r.hi))
 		}
 		ranges = append(ranges, strings.Join(conds, " AND "))
 	}

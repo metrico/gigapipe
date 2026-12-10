@@ -53,6 +53,15 @@ func planAutocomplete(query *traceql_ir.Query, data shared.SQLRequestPlanner) (*
 	if err != nil {
 		return nil, err
 	}
+	if !query.HasStructural() {
+		switch d := data.(type) {
+		case *SelectTagsPlanner:
+			d.Ids, d.Result = "", result
+		case *SelectValuesPlanner:
+			d.Ids, d.Result = "", result
+		}
+		return &AutocompletePlan{Data: data}, nil
+	}
 	ids := &IdsStatement{Table: AutocompleteResultTable, Statement: p.structuralGate(&spanIdsPlanner{Result: result})}
 	return &AutocompletePlan{Ids: ids, Data: data}, nil
 }

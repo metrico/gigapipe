@@ -77,7 +77,7 @@ func TestSearchRootFilterBeforeSpanCap(t *testing.T) {
 func TestAutocompleteRootFilterAppliesToTheResultSpans(t *testing.T) {
 	for kind, plan := range autocompletePlans(t, `{nestedSetParent < 0 && .a = 1}`) {
 		for i := 0; i < 2; i++ {
-			res := renderPlan(t, plan.Ids.Statement, testPlannerContext(3))
+			res := renderPlan(t, evaluating(plan), testPlannerContext(3))
 			if !strings.Contains(res, rootColumn) {
 				t.Errorf("%s, evaluation %d: root filter missing from the result spans:\n%s", kind, i+1, res)
 			}

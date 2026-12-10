@@ -28,11 +28,20 @@ func autocompletePlans(t *testing.T, query string) map[string]*AutocompletePlan 
 	return map[string]*AutocompletePlan{"tags": tags, "values": values}
 }
 
-// unwrapAutocompletePlan unwraps an autocomplete plan's ids statement down to
-// its evaluated expression.
+// unwrapAutocompletePlan unwraps an autocomplete plan down to its evaluated
+// expression: the ids statement's when it has one, else the data statement's.
 func unwrapAutocompletePlan(t *testing.T, plan *AutocompletePlan) (structural bool, expr shared.SQLRequestPlanner) {
 	t.Helper()
-	if plan.Ids == nil || plan.Ids.Table != AutocompleteResultTable {
+	if plan.Ids == nil {
+		switch d := plan.Data.(type) {
+		case *SelectTagsPlanner:
+			return false, d.Result
+		case *SelectValuesPlanner:
+			return false, d.Result
+		}
+		t.Fatalf("autocomplete data statement is %T", plan.Data)
+	}
+	if plan.Ids.Table != AutocompleteResultTable {
 		t.Fatalf("autocomplete ids statement is %#v", plan.Ids)
 	}
 	ids := plan.Ids.Statement
@@ -45,6 +54,15 @@ func unwrapAutocompletePlan(t *testing.T, plan *AutocompletePlan) (structural bo
 		t.Fatalf("autocomplete ids statement is %T", ids)
 	}
 	return structural, p.Result
+}
+
+// evaluating is the statement of plan that evaluates the query: the ids
+// statement, or the one statement of a query without a structural operator.
+func evaluating(plan *AutocompletePlan) shared.SQLRequestPlanner {
+	if plan.Ids != nil {
+		return plan.Ids.Statement
+	}
+	return plan.Data
 }
 
 // filteredQueries are the search queries that select some spans.
@@ -65,6 +83,10 @@ func TestAutocompleteReadsTheSearchResultSpans(t *testing.T) {
 				}
 				if structural != slices.Contains(structuralQueries, query) {
 					t.Errorf("structural gate = %v", structural)
+				}
+				// Only a structural query reads its ids first.
+				if (plan.Ids != nil) != structural {
+					t.Errorf("ids statement %v for a structural query %v", plan.Ids != nil, structural)
 				}
 			})
 		}
@@ -120,7 +142,11 @@ func TestAutocompleteTreatsQuotedNamesLikeBareOnes(t *testing.T) {
 		for kind, plan := range autocompletePlans(t, quoted) {
 			t.Run(kind+" "+quoted, func(t *testing.T) {
 				render := func(p *AutocompletePlan) string {
-					return renderPlan(t, p.Ids.Statement, testPlannerContext(7)) + "\n" + renderPlan(t, p.Data, testPlannerContext(7))
+					data := renderPlan(t, p.Data, testPlannerContext(7))
+					if p.Ids == nil {
+						return data
+					}
+					return renderPlan(t, p.Ids.Statement, testPlannerContext(7)) + "\n" + data
 				}
 				got, want := render(plan), render(bares[kind])
 				if got != want {
@@ -155,8 +181,9 @@ func TestAutocompleteDataReadsTheIdsTable(t *testing.T) {
 // tableRead matches a read of a traces, attributes or nested-set table.
 var tableRead = regexp.MustCompile(`FROM tempo_traces\w*`)
 
-// In a trace_id range portion, every table read of the ids statement keeps the
-// range; hash portions add none.
+// In a trace_id range portion, every table read of the statement that evaluates
+// the query keeps the range: the ids statement, or the one statement of a query
+// without a structural operator. Hash portions add none.
 func TestAutocompleteRangePortionOnEveryRead(t *testing.T) {
 	portion := traceIDPortionSQL(3, 1)
 	for _, query := range []string{
@@ -166,12 +193,14 @@ func TestAutocompleteRangePortionOnEveryRead(t *testing.T) {
 		for kind, plan := range autocompletePlans(t, query) {
 			ctx := testPlannerContext(3)
 			ctx.RandomFilter = shared.RandomFilter{Max: 3, I: 1, TraceIDRanges: true}
-			res := renderPlan(t, plan.Ids.Statement, ctx)
-			if reads, kept := len(tableRead.FindAllString(res, -1)), strings.Count(res, portion); kept < reads {
+			stmt := evaluating(plan)
+			res := renderPlan(t, stmt, ctx)
+			if reads, kept := len(tableRead.FindAllString(res, -1)), strings.Count(res, portion)+
+				strings.Count(res, traceIDPortionSQLOf("traces_idx.trace_id", 3, 1)); kept < reads {
 				t.Errorf("%s %s: %d table reads, %d keep the range:\n%s", kind, query, reads, kept, res)
 			}
 			ctx.RandomFilter.TraceIDRanges = false
-			if res := renderPlan(t, plan.Ids.Statement, ctx); strings.Contains(res, "unhex(") {
+			if res := renderPlan(t, stmt, ctx); strings.Contains(res, "unhex(") {
 				t.Errorf("%s %s: hash portion holds a range:\n%s", kind, query, res)
 			}
 		}
