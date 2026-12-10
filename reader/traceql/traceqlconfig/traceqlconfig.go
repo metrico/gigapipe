@@ -22,8 +22,8 @@ const (
 	// DefaultAutocompleteMaxBytes applies when AutocompleteMaxBytesEnv is unset.
 	DefaultAutocompleteMaxBytes = 1_000_000
 
-	// PortionSpansEnv sets the most spans a TraceQL search or tag autocomplete
-	// reads per portion.
+	// PortionSpansEnv sets the most candidate spans a TraceQL search slice loads,
+	// and the most spans a tag autocomplete reads per portion.
 	PortionSpansEnv = "GIGAPIPE_TRACEQL_PORTION_SPANS"
 	// DefaultPortionSpans applies when PortionSpansEnv is unset.
 	DefaultPortionSpans = 2500000
@@ -119,7 +119,8 @@ func AutocompleteMaxBytes() int {
 	return autocompleteMaxBytes
 }
 
-// PortionSpans returns the span budget of one portion.
+// PortionSpans returns the span budget of one search slice or autocomplete
+// portion.
 func PortionSpans() int64 {
 	return portionSpans
 }

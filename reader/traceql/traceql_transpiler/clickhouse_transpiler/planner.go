@@ -117,15 +117,17 @@ func (p *planner) plan() (*SearchPlan, error) {
 		return nil, err
 	}
 	res = &IndexLimitPlanner{&SearchSpansetPlanner{Main: res}}
+	leaves, err := p.candidateLeaves(&p.query.Pipeline)
+	if err != nil {
+		return nil, err
+	}
 	ids := IdsStatement{Table: "_search_result", Statement: p.structuralGate(res)}
-	return &SearchPlan{Ids: ids, Data: NewTracesDataPlanner(idsTablePlanner{ids.Table}, selected)}, nil
+	return &SearchPlan{Ids: ids, Data: NewTracesDataPlanner(idsTablePlanner{ids.Table}, selected), Leaves: leaves}, nil
 }
 
 func (p *planner) planEval() (shared.SQLRequestPlanner, error) {
 	var res shared.SQLRequestPlanner
-	if AllSpans(p.query) {
-		res = &AttrlessEvaluatorPlanner{Prefix: p.getPrefix()}
-	} else if p.query.HasStructural() {
+	if p.query.HasStructural() {
 		res = &AllSpansEvaluatorPlanner{Prefix: p.getPrefix()}
 	} else if selector, ok := loneSelector(&p.query.Pipeline); ok {
 		var err error

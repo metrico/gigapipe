@@ -73,6 +73,47 @@ func (a *AttrConditionPlanner) createWhere() error {
 	return nil
 }
 
+// rowFilter is a condition at least one index row of every matching span
+// passes, nil when that is any row: a row of a term that reads a key, unless
+// the condition can hold without one, and the terms on the whole span that
+// the condition requires.
+func (a *AttrConditionPlanner) rowFilter() (sql.SQLCondition, error) {
+	if err := a.createWhere(); err != nil {
+		return nil, err
+	}
+	var conds []sql.SQLCondition
+	if len(a.where) > 0 {
+		conds = append(conds, sql.Or(a.where...))
+	}
+	conds = append(conds, a.requiredSpanTerms(a.Conds)...)
+	switch len(conds) {
+	case 0:
+		return nil, nil
+	case 1:
+		return conds[0], nil
+	}
+	return sql.And(conds...), nil
+}
+
+// requiredSpanTerms returns the terms of c that hold on every row of a span or
+// none and that c can't hold without.
+func (a *AttrConditionPlanner) requiredSpanTerms(c *condition) []sql.SQLCondition {
+	if c.simpleIdx != -1 {
+		if readsKey(a.Terms[c.simpleIdx]) {
+			return nil
+		}
+		return []sql.SQLCondition{a.sqlConds[c.simpleIdx]}
+	}
+	if c.op != "&&" {
+		return nil
+	}
+	var res []sql.SQLCondition
+	for _, sub := range c.complex {
+		res = append(res, a.requiredSpanTerms(sub)...)
+	}
+	return res
+}
+
 // readsKey reports whether term t holds only on the rows of one attribute
 // key; the other terms hold on every row of a span or none.
 func readsKey(t *attrComparison) bool {
