@@ -13,6 +13,7 @@ import (
 	"github.com/golang/snappy"
 	"github.com/google/pprof/profile"
 	"github.com/metrico/qryn/v5/writer/utils/proto/logproto"
+	logsv1 "go.opentelemetry.io/proto/otlp/logs/v1"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -292,6 +293,44 @@ func TestLokiPushProtoMatchesJSON(t *testing.T) {
 			}
 			if string(e.Line) != l.Text {
 				t.Errorf("stream %d entry %d: line %q, want %q", i, n, e.Line, l.Text)
+			}
+		}
+	}
+}
+
+func TestOTLPLogsMatchesStreams(t *testing.T) {
+	streams := Default("r1", testStart).Logs()
+	raw := OTLPLogs(streams)
+	if !bytes.Equal(raw, OTLPLogs(Default("r1", testStart).Logs())) {
+		t.Fatal("OTLPLogs is not deterministic")
+	}
+	var req logsv1.LogsData
+	if err := proto.Unmarshal(raw, &req); err != nil {
+		t.Fatalf("not a LogsData: %v", err)
+	}
+	if len(req.ResourceLogs) != len(streams) {
+		t.Fatalf("%d resources, want %d", len(req.ResourceLogs), len(streams))
+	}
+	for i, s := range streams {
+		rl := req.ResourceLogs[i]
+		var attrs []string
+		for _, kv := range rl.Resource.Attributes {
+			attrs = append(attrs, kv.Key+"="+kv.Value.GetStringValue())
+		}
+		want := []string{"app=" + s.Labels["app"], RunLabel + "=" + s.Labels[RunLabel], "pod=" + s.Labels["pod"]}
+		if !slices.Equal(attrs, want) {
+			t.Errorf("resource %d: attributes %v, want %v", i, attrs, want)
+		}
+		if len(rl.ScopeLogs) != 1 || len(rl.ScopeLogs[0].LogRecords) != len(s.Lines) {
+			t.Fatalf("resource %d: want 1 scope with %d records, got %+v", i, len(s.Lines), rl.ScopeLogs)
+		}
+		for n, l := range s.Lines {
+			r := rl.ScopeLogs[0].LogRecords[n]
+			if r.TimeUnixNano != uint64(l.Time.UnixNano()) || r.Body.GetStringValue() != l.Text {
+				t.Errorf("resource %d record %d: time %d body %q, want %d %q", i, n, r.TimeUnixNano, r.Body.GetStringValue(), l.Time.UnixNano(), l.Text)
+			}
+			if r.SeverityText != "" || r.SeverityNumber != 0 || len(r.Attributes) != 0 || r.ObservedTimeUnixNano != 0 {
+				t.Errorf("resource %d record %d: want only a time and a body, got %+v", i, n, r)
 			}
 		}
 	}
