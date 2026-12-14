@@ -1,6 +1,6 @@
 module github.com/metrico/qryn/v5
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/ClickHouse/ch-go v0.76.0
