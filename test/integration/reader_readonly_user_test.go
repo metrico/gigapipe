@@ -3,7 +3,6 @@
 package integration
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -27,7 +26,7 @@ func TestReaderHealthCheckAsReadonlyUser(t *testing.T) {
 			db := freshDatabase(t, "readonly_reader")
 			runGigapipe(t, processEnv(db, "MODE=init_only"), 2*time.Minute)
 
-			user := fmt.Sprintf("readonly_reader_%d", time.Now().UnixNano())
+			user := uniqueName("readonly_reader")
 			clickhouseQuery(t, "CREATE USER "+user+" IDENTIFIED WITH no_password SETTINGS readonly = 1")
 			t.Cleanup(func() { clickhouseQuery(t, "DROP USER IF EXISTS "+user) })
 			clickhouseQuery(t, "GRANT SELECT ON "+db+".* TO "+user)
