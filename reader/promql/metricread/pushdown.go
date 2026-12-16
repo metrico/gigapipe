@@ -11,13 +11,14 @@ import (
 
 // Pushdown is a range function over one selector, or the instant selector itself when Func
 // is empty, evaluated at every timestamp of Grid over (t − RangeMs, t] and optionally
-// wrapped in one aggregation, over raw samples.
+// wrapped in one aggregation. It reads Tier; the zero Tier reads raw samples.
 type Pushdown struct {
 	Grid        Grid
 	Func        string
 	RangeMs     int64
 	Matchers    []*labels.Matcher
 	Aggregation *Aggregation
+	Tier        Tier
 	// Cluster reads the distributed tables.
 	Cluster bool
 	// Series, when set, names the series in place of the series index.
@@ -50,9 +51,12 @@ func Aggregable(op string) bool {
 	return ok
 }
 
-// PushdownSQL evaluates p. Rows: fingerprint UInt64, t_ms Int64, value Float64,
+// PushdownSQL evaluates p from its tier. Rows: fingerprint UInt64, t_ms Int64, value Float64,
 // ordered by fingerprint and t_ms; PushdownLabelsSQL names each fingerprint.
 func PushdownSQL(p Pushdown) string {
+	if p.Tier.WidthMs > 0 {
+		return tierPushdownSQL(p)
+	}
 	rows := rawRowsSQL(p)
 	if w := subBucketMs(p); w > 0 {
 		rows = subBucketRowsSQL(p, w)
@@ -64,6 +68,9 @@ func PushdownSQL(p Pushdown) string {
 // p: each series' labels, or each group's under an aggregation. Rows: fingerprint UInt64,
 // labels Map(String, String).
 func PushdownLabelsSQL(p Pushdown) string {
+	if p.Tier.WidthMs > 0 {
+		p = tierRead(p)
+	}
 	series := SeriesSQL(p.window(), p.Matchers)
 	if p.Aggregation == nil {
 		return fmt.Sprintf("SELECT fingerprint, %s AS labels FROM (%s)", outputLabels(p), series)

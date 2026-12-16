@@ -23,6 +23,7 @@ import (
 	ctrlmaintenance "github.com/metrico/qryn/v5/ctrl/maintenance"
 	"github.com/metrico/qryn/v5/nestedset"
 	"github.com/metrico/qryn/v5/reader"
+	"github.com/metrico/qryn/v5/reader/promql/metricread"
 	"github.com/metrico/qryn/v5/reader/traceql/traceqlconfig"
 	"github.com/metrico/qryn/v5/reader/utils/logger"
 	"github.com/metrico/qryn/v5/reader/utils/middleware"
@@ -281,6 +282,11 @@ func portEnv(cfg *clconfig.ClokiConfig) error {
 	for _, db := range cfg.Setting.DATABASE_DATA {
 		if _, err := metricSettings.Tiers(db.TTLDays); err != nil {
 			return fmt.Errorf("database %q (ttl_days %d): %w", db.Name, db.TTLDays, err)
+		}
+	}
+	if v := metricSettings.ReadTier; v != "" {
+		if _, ok := metricread.TierNamed(v); !ok {
+			return fmt.Errorf("GIGAPIPE_METRICS_READ_TIER: invalid value %q, want raw, 5m or 1h", v)
 		}
 	}
 	metricretention.Configure(metricSettings)

@@ -138,8 +138,17 @@ func TestRetentionTierDaysAreMapped(t *testing.T) {
 	}
 }
 
+func TestReadTierIsMapped(t *testing.T) {
+	t.Setenv("METRICS_READ_TIER", "")
+	t.Setenv(Prefix+"METRICS_READ_TIER", "5m")
+	Apply()
+	if got := os.Getenv("METRICS_READ_TIER"); got != "5m" {
+		t.Errorf("METRICS_READ_TIER = %q, want %q", got, "5m")
+	}
+}
+
 func TestUnprefixedMetricSettingsWarnWithTheirGigapipeName(t *testing.T) {
-	for _, name := range []string{"METRICS_RAW_DAYS", "METRICS_5M_DAYS", "METRICS_1H_DAYS"} {
+	for _, name := range []string{"METRICS_RAW_DAYS", "METRICS_5M_DAYS", "METRICS_1H_DAYS", "METRICS_READ_TIER"} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(name, "1")
 			warnings := Apply()

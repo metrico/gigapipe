@@ -48,10 +48,14 @@ func TestSeriesSourceNamesTheSeriesOfEveryRead(t *testing.T) {
 	p := Pushdown{Grid: Grid{StartMs: 1767225900000, EndMs: 1767226200000, StepMs: 60000}, Func: "rate",
 		RangeMs: 300000, Matchers: selector, Aggregation: &Aggregation{Op: "sum", Grouping: []string{"job"}},
 		Series: pluginSeries}
+	tierP := p
+	tierP.Tier = Tier5m
 	for name, tc := range map[string]struct{ sql, want string }{
 		"series":          {SeriesSQL(w, selector), "SELECT fingerprint, label_set FROM plugin_series(1, 1767225600000, 1767226200000)"},
 		"pushdown labels": {PushdownLabelsSQL(p), "FROM (SELECT fingerprint, label_set FROM plugin_series(1, 1767225600000, 1767226200000))"},
 		"pushdown groups": {PushdownSQL(p), "FROM (SELECT fingerprint, label_set FROM plugin_series(1, 1767225600000, 1767226200000))"},
+		"tier labels":     {PushdownLabelsSQL(tierP), "FROM (SELECT fingerprint, label_set FROM plugin_series(1, 1767225600000, 1767226200000))"},
+		"tier groups":     {PushdownSQL(tierP), "FROM (SELECT fingerprint, label_set FROM plugin_series(1, 1767225600000, 1767226200000))"},
 	} {
 		if !strings.Contains(tc.sql, tc.want) {
 			t.Errorf("%s: %s\nlacks %s", name, tc.sql, tc.want)
@@ -60,10 +64,4 @@ func TestSeriesSourceNamesTheSeriesOfEveryRead(t *testing.T) {
 			t.Errorf("%s reads labels from the series index: %s", name, tc.sql)
 		}
 	}
-}
-
-// localSeries is the series filter over the local index for series alive in [fromMs, toMs].
-func localSeries(fromMs, toMs int64) string {
-	return fmt.Sprintf("fingerprint IN (SELECT fingerprint FROM metric_series WHERE (name = 'x') "+
-		"AND last_seen >= fromUnixTimestamp64Milli(%d) AND first_seen <= fromUnixTimestamp64Milli(%d))", fromMs, toMs)
 }

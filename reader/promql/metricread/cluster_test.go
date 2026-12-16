@@ -30,9 +30,9 @@ const localSeriesFilter = "fingerprint IN (SELECT fingerprint FROM metric_series
 func TestSamplesOnAClusterAreFilteredByEachShardsLocalSeries(t *testing.T) {
 	cw := probe
 	cw.Cluster = true
-	pushdown := func(fn string) string {
+	pushdown := func(fn string, tier Tier) string {
 		return PushdownSQL(Pushdown{Grid: probeGrid, Func: fn, RangeMs: 300000, Matchers: probeSelector(),
-			Cluster: true})
+			Tier: tier, Cluster: true})
 	}
 	aggregated := PushdownSQL(Pushdown{Grid: probeGrid, Func: "rate", RangeMs: 300000, Matchers: probeSelector(),
 		Aggregation: &Aggregation{Op: "sum"}, Cluster: true})
@@ -40,9 +40,13 @@ func TestSamplesOnAClusterAreFilteredByEachShardsLocalSeries(t *testing.T) {
 		sql  string
 		want []string
 	}{
-		"raw samples":     {RawSamplesSQL(cw, probeSelector()), []string{"metric_samples_dist", "metric_series"}},
-		"raw pushdown":    {pushdown("rate"), []string{"metric_samples_dist", "metric_series"}},
-		"raw aggregation": {aggregated, []string{"metric_series_dist", "metric_samples_dist", "metric_series"}},
+		"raw samples":      {RawSamplesSQL(cw, probeSelector()), []string{"metric_samples_dist", "metric_series"}},
+		"tier samples":     {TierSamplesSQL(cw, Tier5m, probeSelector()), []string{"metrics_5m_dist", "metric_series"}},
+		"raw pushdown":     {pushdown("rate", RawTier), []string{"metric_samples_dist", "metric_series"}},
+		"raw aggregation":  {aggregated, []string{"metric_series_dist", "metric_samples_dist", "metric_series"}},
+		"tier pushdown":    {pushdown("rate", Tier5m), []string{"metrics_5m_dist", "metric_series"}},
+		"tier instant":     {pushdown("", Tier1h), []string{"metrics_1h_dist", "metric_series"}},
+		"unaligned stamps": {PushdownSQL(Pushdown{Grid: Grid{StartMs: 1767225660000, EndMs: 1767226260000, StepMs: 60000}, Func: "rate", RangeMs: 300000, Matchers: probeSelector(), Tier: Tier5m, Cluster: true}), []string{"metrics_5m_dist", "metric_series"}},
 	} {
 		if got := tablesRead(tc.sql); !slices.Equal(got, tc.want) {
 			t.Errorf("%s reads %v, want %v:\n%s", name, got, tc.want, tc.sql)
