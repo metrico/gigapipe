@@ -9,7 +9,11 @@ import (
 
 // optimizers replace the nodes they apply to with substitute selectors evaluated at the
 // query's evaluation timestamps.
-var optimizers = []func(metricread.Grid) optimizer.Optimizer{}
+var optimizers = []func(metricread.Grid) optimizer.Optimizer{
+	func(grid metricread.Grid) optimizer.Optimizer {
+		return &optimizer.Pushdown{Grid: grid, Lookback: EngineLookbackDelta}
+	},
+}
 
 // TranspileExpressionV2 replaces every node an optimizer applies to, outermost first, with a
 // substitute selector. grid holds the timestamps the query is evaluated at.
