@@ -160,10 +160,8 @@ func TestReadsDoNotDependOnTheReaderZone(t *testing.T) {
 			}
 		}
 
-		ch, err := labelsSvc.Labels(ctx, fromMs, toMs, 1, nil)
+		ch, err := labelsSvc.Labels(ctx, fromMs, toMs, 1)
 		check("label names", collect(t, ch, err), []string{"job", "k_ahead", "k_behind", "k_next", "pod"})
-		ch, err = labelsSvc.Labels(ctx, fromMs, toMs, 1, []string{`{job="a"}`})
-		check("label names of {job=a}", collect(t, ch, err), []string{"job", "k_ahead", "k_behind", "k_next", "pod"})
 		ch, err = labelsSvc.Values(ctx, "pod", nil, fromMs, toMs, 1)
 		check("pod values", collect(t, ch, err), []string{"ahead", "behind", "next"})
 		ch, err = labelsSvc.Values(ctx, "pod", []string{`{job="a"}`}, fromMs, toMs, 1)
@@ -182,22 +180,5 @@ func TestReadsDoNotDependOnTheReaderZone(t *testing.T) {
 		slices.Sort(names)
 		check("profile types", names, []string{"ahead", "behind", "next"})
 
-		l := newLabelsGetter(time.UnixMilli(fromMs), time.UnixMilli(toMs), conn, ctx)
-		for fp := uint64(1); fp <= 5; fp++ {
-			l.Plan(fp)
-		}
-		if err := l.Fetch(); err != nil {
-			t.Fatal(err)
-		}
-		var pods []string
-		for fp := uint64(1); fp <= 5; fp++ {
-			for _, lb := range l.Get(fp) {
-				if lb.Name == "pod" {
-					pods = append(pods, lb.Value)
-				}
-			}
-		}
-		slices.Sort(pods)
-		check("prometheus labels", pods, []string{"ahead", "behind", "next"})
 	})
 }

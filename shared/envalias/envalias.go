@@ -47,7 +47,7 @@ type replacement struct {
 }
 
 // deprecated lists the legacy names warned about when set without their GIGAPIPE_
-// equivalent, and any retired settings.
+// equivalent, and the retired settings.
 var deprecated = map[string]replacement{
 	"QRYN_LOGIN":                        {name: "GIGAPIPE_LOGIN"},
 	"CLOKI_LOGIN":                       {name: "GIGAPIPE_LOGIN"},
@@ -61,6 +61,8 @@ var deprecated = map[string]replacement{
 	"METRICS_RAW_DAYS":                  {name: "GIGAPIPE_METRICS_RAW_DAYS"},
 	"METRICS_5M_DAYS":                   {name: "GIGAPIPE_METRICS_5M_DAYS"},
 	"METRICS_1H_DAYS":                   {name: "GIGAPIPE_METRICS_1H_DAYS"},
+	"METRICS_15S_ENABLED":               {retired: "the metric retention tiers always exist"},
+	"COMPAT_4_0_19":                     {retired: "nothing replaces it"},
 }
 
 // Apply copies every GIGAPIPE_ variable onto the legacy names the configuration reads, overwriting

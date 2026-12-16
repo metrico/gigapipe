@@ -32,6 +32,20 @@ func init() {
 	tableNames["samples_v3"] = "samples_v3"
 	tableNames["samples_v3_dist"] = "samples_v3_dist"
 	tableNames["metrics_15s"] = "metrics_15s"
+	tableNames["metric_series"] = "metric_series"
+	tableNames["metric_series_dist"] = "metric_series_dist"
+	tableNames["metric_metadata"] = "metric_metadata"
+	tableNames["metric_metadata_dist"] = "metric_metadata_dist"
+	tableNames["metric_label_names"] = "metric_label_names"
+	tableNames["metric_label_names_dist"] = "metric_label_names_dist"
+	tableNames["metric_exemplars"] = "metric_exemplars"
+	tableNames["metric_exemplars_dist"] = "metric_exemplars_dist"
+	tableNames["metric_samples"] = "metric_samples"
+	tableNames["metric_samples_dist"] = "metric_samples_dist"
+	tableNames["metrics_5m"] = "metrics_5m"
+	tableNames["metrics_5m_dist"] = "metrics_5m_dist"
+	tableNames["metrics_1h"] = "metrics_1h"
+	tableNames["metrics_1h_dist"] = "metrics_1h_dist"
 	tableNames["profiles_series"] = "profiles_series"
 	tableNames["profiles_series_gin"] = "profiles_series_gin"
 	tableNames["profiles"] = "profiles"
@@ -54,6 +68,13 @@ func InitDistTableNames() {
 	tableNames["time_series_gin_dist"] = "time_series_gin" + suffix
 	tableNames["samples_v3_dist"] = "samples_v3" + suffix
 	tableNames["tempo_traces_attrs_gin_dist"] = "tempo_traces_attrs_gin" + suffix
+	tableNames["metric_series_dist"] = "metric_series" + suffix
+	tableNames["metric_metadata_dist"] = "metric_metadata" + suffix
+	tableNames["metric_label_names_dist"] = "metric_label_names" + suffix
+	tableNames["metric_exemplars_dist"] = "metric_exemplars" + suffix
+	tableNames["metric_samples_dist"] = "metric_samples" + suffix
+	tableNames["metrics_5m_dist"] = "metrics_5m" + suffix
+	tableNames["metrics_1h_dist"] = "metrics_1h" + suffix
 }
 
 func GetTableName(name string) string {
