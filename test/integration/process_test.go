@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -217,11 +218,21 @@ func clickhouseQueryAt(t *testing.T, endpoint, query string) string {
 	return string(body)
 }
 
+var uniqueNames atomic.Int64
+
+// uniqueName returns prefix followed by the time and a counter. The time keeps
+// names apart across runs; the counter keeps them apart within one, where two
+// parallel tests can read the same time (on macOS it only changes every
+// microsecond).
+func uniqueName(prefix string) string {
+	return fmt.Sprintf("%s_%d_%d", prefix, time.Now().UnixNano(), uniqueNames.Add(1))
+}
+
 // freshDatabase returns the name of a database no other test uses, dropped
 // when the test ends. gigapipe creates it on startup.
 func freshDatabase(t *testing.T, prefix string) string {
 	t.Helper()
-	db := fmt.Sprintf("%s_%d", prefix, time.Now().UnixNano())
+	db := uniqueName(prefix)
 	t.Cleanup(func() { clickhouseQuery(t, "DROP DATABASE IF EXISTS "+db) })
 	return db
 }
