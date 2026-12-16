@@ -1,8 +1,9 @@
 //go:build integration
 
-// Recording rules write back through the metric stack: a PromQL rate record and
-// a LogQL record are readable by /api/v1/query under their record names, and a
-// recorded series whose source stops gets a stale marker at the next evaluation.
+// Recording rules evaluate on their interval's grid and write back through the
+// metric stack: a PromQL rate record and a LogQL record are readable by
+// /api/v1/query under their record names at grid timestamps, and a recorded
+// series whose source stops gets a stale marker at the next evaluation.
 // The stack runs with the ruler enabled and a 1s rule poll interval.
 
 package integration
@@ -104,8 +105,11 @@ func TestRecordingRulesWriteBackThroughTheMetricStack(t *testing.T) {
 		"name: loki_%d\ninterval: 15s\nrules:\n  - record: %s\n    expr: sum(count_over_time({job=\"%s\"}[5m]))\n",
 		id, logRec, job))
 
-	// The rate record: readable under its name.
+	// The rate record: stamped on the 15s grid and readable under its name.
 	ts, bits := firstRow(t, pollQuery(t, recordedSamples(rec, "instance", "a", ""), 90*time.Second))
+	if ts%15000 != 0 {
+		t.Errorf("recorded sample at %d, not on the 15s grid", ts)
+	}
 	if v := math.Float64frombits(bits); math.Abs(v-0.2) > 1e-9 {
 		t.Errorf("stored rate = %v, want 0.2", v)
 	}
@@ -123,6 +127,9 @@ func TestRecordingRulesWriteBackThroughTheMetricStack(t *testing.T) {
 
 	// The LogQL record: one unlabelled series counting the five lines.
 	lts, _ := firstRow(t, pollQuery(t, recordedSamples(logRec, "__name__", logRec, ""), 90*time.Second))
+	if lts%15000 != 0 {
+		t.Errorf("LogQL recorded sample at %d, not on the 15s grid", lts)
+	}
 	if got, ok := instantValue(t, logRec, lts); !ok || got != "5" {
 		t.Errorf("query %s at %d = %q (found %v), want 5", logRec, lts, got, ok)
 	}
@@ -133,8 +140,8 @@ func TestRecordingRulesWriteBackThroughTheMetricStack(t *testing.T) {
 	marker := pollQuery(t, recordedSamples(rec, "instance", "b",
 		"AND reinterpretAsUInt64(value) = 0x7ff0000000000002"), 120*time.Second)
 	mts, _ := firstRow(t, marker)
-	if mts <= now+20000 {
-		t.Errorf("stale marker at %d, want one after %d", mts, now+20000)
+	if mts%15000 != 0 || mts <= now+20000 {
+		t.Errorf("stale marker at %d, want a grid point after %d", mts, now+20000)
 	}
 	pollQuery(t, recordedSamples(rec, "instance", "a",
 		fmt.Sprintf("AND timestamp > fromUnixTimestamp64Milli(%d)", mts)), 60*time.Second)
