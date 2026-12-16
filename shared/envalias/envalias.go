@@ -30,13 +30,14 @@ const Prefix = "GIGAPIPE_"
 // irregular maps GIGAPIPE_ names whose legacy names do not follow GIGAPIPE_X -> QRYN_X;
 // Apply sets every listed name.
 var irregular = map[string][]string{
-	"GIGAPIPE_LOGIN":            {"QRYN_LOGIN", "CLOKI_LOGIN"},
-	"GIGAPIPE_PASSWORD":         {"QRYN_PASSWORD", "CLOKI_PASSWORD"},
-	"GIGAPIPE_APPLOGPATH":       {"CLOKIAPPLOGPATH"},
-	"GIGAPIPE_APPLOGNAME":       {"CLOKIAPPLOGNAME"},
-	"GIGAPIPE_METRICS_RAW_DAYS": {"METRICS_RAW_DAYS"},
-	"GIGAPIPE_METRICS_5M_DAYS":  {"METRICS_5M_DAYS"},
-	"GIGAPIPE_METRICS_1H_DAYS":  {"METRICS_1H_DAYS"},
+	"GIGAPIPE_LOGIN":             {"QRYN_LOGIN", "CLOKI_LOGIN"},
+	"GIGAPIPE_PASSWORD":          {"QRYN_PASSWORD", "CLOKI_PASSWORD"},
+	"GIGAPIPE_APPLOGPATH":        {"CLOKIAPPLOGPATH"},
+	"GIGAPIPE_APPLOGNAME":        {"CLOKIAPPLOGNAME"},
+	"GIGAPIPE_METRICS_RAW_DAYS":  {"METRICS_RAW_DAYS"},
+	"GIGAPIPE_METRICS_5M_DAYS":   {"METRICS_5M_DAYS"},
+	"GIGAPIPE_METRICS_1H_DAYS":   {"METRICS_1H_DAYS"},
+	"GIGAPIPE_METRICS_READ_TIER": {"METRICS_READ_TIER"},
 }
 
 // replacement is what stands in for a deprecated name: the GIGAPIPE_ name that
@@ -61,6 +62,7 @@ var deprecated = map[string]replacement{
 	"METRICS_RAW_DAYS":                  {name: "GIGAPIPE_METRICS_RAW_DAYS"},
 	"METRICS_5M_DAYS":                   {name: "GIGAPIPE_METRICS_5M_DAYS"},
 	"METRICS_1H_DAYS":                   {name: "GIGAPIPE_METRICS_1H_DAYS"},
+	"METRICS_READ_TIER":                 {name: "GIGAPIPE_METRICS_READ_TIER"},
 	"METRICS_15S_ENABLED":               {retired: "the metric retention tiers always exist"},
 	"COMPAT_4_0_19":                     {retired: "nothing replaces it"},
 }

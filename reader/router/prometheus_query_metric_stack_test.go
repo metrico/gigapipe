@@ -13,6 +13,7 @@ import (
 	clconfig "github.com/metrico/cloki-config"
 	"github.com/metrico/qryn/v5/reader/config"
 	"github.com/metrico/qryn/v5/reader/utils/fakeclickhouse"
+	"github.com/metrico/qryn/v5/shared/metricretention"
 )
 
 // serveOneSeries routes the Prometheus query endpoints, reading raw samples, over a fake
@@ -21,6 +22,13 @@ import (
 // into the pushdown's points and its label rows.
 func serveOneSeries(t *testing.T, pushedDown ...[]driver.Value) (*http.ServeMux, *fakeclickhouse.DB) {
 	t.Helper()
+	return serveOneSeriesFrom(t, "raw", pushedDown...)
+}
+
+// serveOneSeriesFrom is serveOneSeries with the configured read tier set to tier.
+func serveOneSeriesFrom(t *testing.T, tier string, pushedDown ...[]driver.Value) (*http.ServeMux, *fakeclickhouse.DB) {
+	t.Helper()
+	configureMetricRetention(t, metricretention.Settings{ReadTier: tier})
 	if config.Cloki == nil {
 		config.Cloki = clconfig.New(clconfig.CLOKI_READER, nil, "", "")
 	}
@@ -52,6 +60,24 @@ func serveOneSeries(t *testing.T, pushedDown ...[]driver.Value) (*http.ServeMux,
 	app := http.NewServeMux()
 	RoutePrometheusQueryRange(app, db, false)
 	return app, db
+}
+
+// configureMetricRetention configures s for the test's duration.
+func configureMetricRetention(t *testing.T, s metricretention.Settings) {
+	t.Helper()
+	prev := metricretention.Configured()
+	metricretention.Configure(s)
+	t.Cleanup(func() { metricretention.Configure(prev) })
+}
+
+func TestTierRoutingTakesTheConfiguredSettingsNotTheEnvironment(t *testing.T) {
+	t.Setenv("METRICS_READ_TIER", "1h")
+	t.Setenv("METRICS_RAW_DAYS", "1")
+	want := metricretention.Settings{RawDays: 3, FiveMinuteDays: 40, ReadTier: "5m"}
+	configureMetricRetention(t, want)
+	if got := tierRouting(); got == nil || got.Settings != want {
+		t.Errorf("tierRouting = %+v, want the settings %+v", got, want)
+	}
 }
 
 type promResult struct {
@@ -191,5 +217,13 @@ func TestRangeQueryRejectsAStepThePushdownCannotServe(t *testing.T) {
 		if q := db.Queries(); len(q) != 0 {
 			t.Errorf("%s: queries reached ClickHouse: %q", target, q)
 		}
+	}
+}
+
+func TestReadTierForcesTheTableEveryQueryReads(t *testing.T) {
+	app, db := serveOneSeriesFrom(t, "5m")
+	get(t, app, "/api/v1/query_range?start=60&end=300&step=60&query="+url.QueryEscape("rate(x[1m])"))
+	if q := onlyQuery(t, db); !strings.Contains(q, " FROM metrics_5m ") || strings.Contains(q, "metric_samples") {
+		t.Errorf("pushdown %s does not read the 5m tier only", q)
 	}
 }

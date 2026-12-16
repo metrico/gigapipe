@@ -22,6 +22,8 @@ type Settings struct {
 	HourDays       int
 	// RollupDays is the lifetime of the metrics_15s log rollup.
 	RollupDays int
+	// ReadTier forces every PromQL query onto one tier: raw, 5m or 1h; empty when unset.
+	ReadTier string
 }
 
 // defaultSamplesDays is the TTL of a database without ttl_days, SAMPLES_DAYS' default.
@@ -29,7 +31,7 @@ const defaultSamplesDays = 7
 
 // FromEnv reads the settings through getenv. A day count must be a positive whole number.
 func FromEnv(getenv func(string) string) (Settings, error) {
-	var s Settings
+	s := Settings{ReadTier: getenv("METRICS_READ_TIER")}
 	for _, d := range []struct {
 		name, shown string
 		dst         *int

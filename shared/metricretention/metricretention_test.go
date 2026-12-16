@@ -133,13 +133,13 @@ func TestEachDatabaseResolvesTheSharedSettingsAgainstItsOwnTTL(t *testing.T) {
 	}
 }
 
-func TestSettingsCarryTheRollupLifetime(t *testing.T) {
-	s, err := FromEnv(env(map[string]string{"METRICS_15S_TTL_DAYS": "9"}))
+func TestSettingsCarryTheReadTierAndTheRollupLifetime(t *testing.T) {
+	s, err := FromEnv(env(map[string]string{"METRICS_READ_TIER": "5m", "METRICS_15S_TTL_DAYS": "9"}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Rollup(7) != 9 {
-		t.Errorf("Rollup(7) = %d, want 9", s.Rollup(7))
+	if s.ReadTier != "5m" || s.Rollup(7) != 9 {
+		t.Errorf("ReadTier = %q, Rollup(7) = %d, want 5m and 9", s.ReadTier, s.Rollup(7))
 	}
 	if unset := (Settings{}); unset.Rollup(7) != 7 {
 		t.Errorf("Rollup(7) without METRICS_15S_TTL_DAYS = %d, want the database's 7", unset.Rollup(7))
