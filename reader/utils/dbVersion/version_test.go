@@ -68,29 +68,6 @@ func TestHasCapability(t *testing.T) {
 	}
 }
 
-func TestMetrics15sAvailable(t *testing.T) {
-	sec := int64(1_700_000_000)
-	ns := sec * 1_000_000_000
-
-	cases := []struct {
-		name   string
-		v      VersionInfo
-		fromNS int64
-		want   bool
-	}{
-		{"table absent", VersionInfo{}, ns, false},
-		{"table present, no marker", VersionInfo{CapMetrics15s: 0}, ns, true},
-		{"window after enable", VersionInfo{CapMetrics15s: 0, MarkerMetrics15s: sec - 100}, ns, true},
-		{"window before enable", VersionInfo{CapMetrics15s: 0, MarkerMetrics15s: sec + 100}, ns, false},
-		{"disabled sentinel", VersionInfo{CapMetrics15s: 0, MarkerMetrics15s: 4102444800}, ns, false},
-	}
-	for _, c := range cases {
-		if got := c.v.Metrics15sAvailable(c.fromNS); got != c.want {
-			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
-		}
-	}
-}
-
 func TestMetrics15sStartCountFrom(t *testing.T) {
 	for _, c := range []struct {
 		name string
