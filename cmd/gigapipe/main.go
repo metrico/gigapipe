@@ -31,6 +31,7 @@ import (
 	"github.com/metrico/qryn/v5/shared/commonroutes"
 	"github.com/metrico/qryn/v5/shared/distconfig"
 	"github.com/metrico/qryn/v5/shared/envalias"
+	"github.com/metrico/qryn/v5/shared/metricretention"
 	"github.com/metrico/qryn/v5/view"
 	"github.com/metrico/qryn/v5/writer"
 	writergrpc "github.com/metrico/qryn/v5/writer/grpc"
@@ -278,6 +279,16 @@ func portEnv(cfg *clconfig.ClokiConfig) error {
 		cfg.Setting.LOG_SETTINGS.Level = os.Getenv("LOG_LEVEL")
 	}
 
+	metricSettings, err := metricretention.FromEnv(os.Getenv)
+	if err != nil {
+		return err
+	}
+	for _, db := range cfg.Setting.DATABASE_DATA {
+		if _, err := metricSettings.Tiers(db.TTLDays); err != nil {
+			return fmt.Errorf("database %q (ttl_days %d): %w", db.Name, db.TTLDays, err)
+		}
+	}
+	metricretention.Configure(metricSettings)
 	return nil
 }
 

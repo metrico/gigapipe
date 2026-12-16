@@ -11,6 +11,7 @@ import (
 	"github.com/metrico/cloki-config/config"
 	"github.com/metrico/qryn/v5/ctrl/logger"
 	"github.com/metrico/qryn/v5/ctrl/maintenance"
+	"github.com/metrico/qryn/v5/shared/metricretention"
 )
 
 func upgradeDB(dbObject *config.ClokiBaseDataBase, logger logger.ILogger) error {
@@ -149,34 +150,22 @@ func rotateDB(dbObject *config.ClokiBaseDataBase) error {
 			MoveTo: p.MoveTo,
 		}
 	}
-	metrics15sTTLDays := dbObject.TTLDays
-	if v := os.Getenv("METRICS_15S_TTL_DAYS"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n <= 0 {
-			return fmt.Errorf("METRICS_15S_TTL_DAYS: invalid value %q", v)
-		}
-		metrics15sTTLDays = n
+	tiers, err := tierLifetimes(dbObject)
+	if err != nil {
+		return err
 	}
 	return Rotate(connDb, dbObject.ClusterName, dbObject.ClusterName != "",
-		ttlPolicy, dbObject.TTLDays, metrics15sTTLDays, dbObject.StoragePolicy, logger.Logger)
+		ttlPolicy, dbObject.TTLDays, rollupTTLDays(dbObject), tiers, dbObject.StoragePolicy, logger.Logger)
 }
 
-func RecodecDB(dbObject *config.ClokiBaseDataBase) error {
-	connDb, err := maintenance.ConnectV2(dbObject, true)
-	if err != nil {
-		return err
-	}
-	defer connDb.Close()
-	return UpdateTextCodec(connDb, dbObject.ClusterName != "", dbObject.TextCodec)
+// tierLifetimes is the tier lifetimes of dbObject under the configured metric retention settings.
+func tierLifetimes(dbObject *config.ClokiBaseDataBase) (metricretention.Tiers, error) {
+	return metricretention.Configured().Tiers(dbObject.TTLDays)
 }
 
-func ReindexDB(dbObject *config.ClokiBaseDataBase) error {
-	connDb, err := maintenance.ConnectV2(dbObject, true)
-	if err != nil {
-		return err
-	}
-	defer connDb.Close()
-	return UpdateLogsIndex(connDb, dbObject.ClusterName != "", dbObject.LogsIndex, int(dbObject.LogsIndexGranularity))
+// rollupTTLDays is the lifetime of metrics_15s: METRICS_15S_TTL_DAYS, else the database's TTL.
+func rollupTTLDays(dbObject *config.ClokiBaseDataBase) int {
+	return metricretention.Configured().Rollup(dbObject.TTLDays)
 }
 
 func effectivePort(db *config.ClokiBaseDataBase) uint32 {

@@ -90,6 +90,23 @@ func TestDeprecationWarningNamesTheReplacement(t *testing.T) {
 	}
 }
 
+// TestRetiredSettingWarningStatesItsEffect covers settings that are read by
+// nothing: the warning says so and what stands in their place, if anything.
+func TestRetiredSettingWarningStatesItsEffect(t *testing.T) {
+	const name, want = "ENVALIAS_TEST_RETIRED", "nothing replaces it"
+	deprecated[name] = replacement{retired: want}
+	t.Cleanup(func() { delete(deprecated, name) })
+	t.Setenv(name, "false")
+	warnings := Apply()
+	idx := slices.IndexFunc(warnings, func(w string) bool { return strings.HasPrefix(w, name+" ") })
+	if idx < 0 {
+		t.Fatalf("no warning for %s, got %v", name, warnings)
+	}
+	if !strings.Contains(warnings[idx], "has no effect") || !strings.Contains(warnings[idx], want) {
+		t.Errorf("warning does not say %s has no effect and %q: %q", name, want, warnings[idx])
+	}
+}
+
 // TestNoWarningWhenAlreadyMigrated keeps the warning from firing at every
 // start-up for a deployment that has already moved: Apply writes the legacy
 // name itself, so a naive check would always see it set.
@@ -99,5 +116,36 @@ func TestNoWarningWhenAlreadyMigrated(t *testing.T) {
 		if strings.Contains(w, "QRYN_RULER_ENABLED") {
 			t.Errorf("warned about a variable the deployment did not set: %q", w)
 		}
+	}
+}
+
+// TestRetentionTierDaysAreMapped covers the retention tier settings, which are
+// read under their unprefixed names.
+func TestRetentionTierDaysAreMapped(t *testing.T) {
+	for _, name := range []string{"METRICS_RAW_DAYS", "METRICS_5M_DAYS", "METRICS_1H_DAYS"} {
+		t.Setenv(name, "")
+		t.Setenv(Prefix+name, "60")
+	}
+	Apply()
+	for _, name := range []string{"METRICS_RAW_DAYS", "METRICS_5M_DAYS", "METRICS_1H_DAYS"} {
+		if got := os.Getenv(name); got != "60" {
+			t.Errorf("%s = %q, want %q", name, got, "60")
+		}
+	}
+}
+
+func TestUnprefixedMetricSettingsWarnWithTheirGigapipeName(t *testing.T) {
+	for _, name := range []string{"METRICS_RAW_DAYS", "METRICS_5M_DAYS", "METRICS_1H_DAYS"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "1")
+			warnings := Apply()
+			idx := slices.IndexFunc(warnings, func(w string) bool { return strings.HasPrefix(w, name+" ") })
+			if idx < 0 {
+				t.Fatalf("no warning for %s, got %v", name, warnings)
+			}
+			if !strings.Contains(warnings[idx], "use "+Prefix+name) {
+				t.Errorf("warning does not name %s: %q", Prefix+name, warnings[idx])
+			}
+		})
 	}
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -10,6 +11,8 @@ import (
 	clconfig "github.com/metrico/cloki-config"
 	"github.com/metrico/cloki-config/config"
 	"github.com/metrico/qryn/v5/nestedset"
+	"github.com/metrico/qryn/v5/shared/envalias"
+	"github.com/metrico/qryn/v5/shared/metricretention"
 	writergrpc "github.com/metrico/qryn/v5/writer/grpc"
 )
 
@@ -210,5 +213,77 @@ func TestHTTPRootReaderModeLeavesProtocolsDefault(t *testing.T) {
 	}
 	if protocols != nil {
 		t.Errorf("reader-only nodes must leave Protocols at net/http's default, got %+v", protocols)
+	}
+}
+
+func TestStartRejectsACoarserTierShorterThanAFinerOne(t *testing.T) {
+	t.Setenv("METRICS_5M_DAYS", "3")
+	cfg := clconfig.New(clconfig.CLOKI_READER, nil, "", "")
+	if err := portEnv(cfg); err == nil || !strings.Contains(err.Error(), "GIGAPIPE_METRICS_5M_DAYS") {
+		t.Errorf("portEnv = %v, want a GIGAPIPE_METRICS_5M_DAYS error", err)
+	}
+}
+
+func configWithDatabases(t *testing.T, ttlDays ...int) *clconfig.ClokiConfig {
+	t.Helper()
+	prev := metricretention.Configured()
+	t.Cleanup(func() { metricretention.Configure(prev) })
+	cfg := clconfig.New(clconfig.CLOKI_READER, nil, "", "")
+	for i, d := range ttlDays {
+		cfg.Setting.DATABASE_DATA = append(cfg.Setting.DATABASE_DATA,
+			config.ClokiBaseDataBase{Name: fmt.Sprintf("db%d", i), TTLDays: d})
+	}
+	return cfg
+}
+
+func TestStartResolvesTheMetricTiersOfEachDatabase(t *testing.T) {
+	t.Setenv("METRICS_1H_DAYS", "400")
+	t.Setenv("METRICS_15S_TTL_DAYS", "9")
+	cfg := configWithDatabases(t, 3, 60)
+	if err := portEnv(cfg); err != nil {
+		t.Fatal(err)
+	}
+	s := metricretention.Configured()
+	if s.Rollup(3) != 9 {
+		t.Errorf("Rollup = %d, want 9", s.Rollup(3))
+	}
+	for i, want := range []metricretention.Tiers{
+		{RawDays: 3, FiveMinuteDays: 30, HourDays: 400},
+		{RawDays: 60, FiveMinuteDays: 60, HourDays: 400},
+	} {
+		if got, err := s.Tiers(cfg.Setting.DATABASE_DATA[i].TTLDays); err != nil || got != want {
+			t.Errorf("database %d: tiers = %+v, %v, want %+v", i, got, err, want)
+		}
+	}
+}
+
+func TestStartConfiguresTheRawTierFromSamplesDaysAndTheGigapipeSettings(t *testing.T) {
+	t.Setenv("SAMPLES_DAYS", "12")
+	t.Setenv("METRICS_1H_DAYS", "")
+	t.Setenv("GIGAPIPE_METRICS_1H_DAYS", "400")
+	envalias.Apply()
+	cfg := configWithDatabases(t)
+	if err := portEnv(cfg); err != nil {
+		t.Fatal(err)
+	}
+	want := metricretention.Tiers{RawDays: 12, FiveMinuteDays: 30, HourDays: 400}
+	if got, err := metricretention.Configured().Tiers(cfg.Setting.DATABASE_DATA[0].TTLDays); err != nil || got != want {
+		t.Errorf("tiers = %+v, %v, want %+v", got, err, want)
+	}
+}
+
+func TestStartRejectsTiersThatBreakTheRuleForOneDatabase(t *testing.T) {
+	t.Setenv("METRICS_5M_DAYS", "20")
+	err := portEnv(configWithDatabases(t, 7, 30))
+	if err == nil || !strings.Contains(err.Error(), `database "db1" (ttl_days 30)`) ||
+		!strings.Contains(err.Error(), "GIGAPIPE_METRICS_5M_DAYS (20)") {
+		t.Errorf("portEnv = %v, want a GIGAPIPE_METRICS_5M_DAYS error naming db1 and its ttl_days", err)
+	}
+}
+
+func TestStartRejectsABadRollupLifetime(t *testing.T) {
+	t.Setenv("METRICS_15S_TTL_DAYS", "off")
+	if err := portEnv(configWithDatabases(t)); err == nil || !strings.Contains(err.Error(), "METRICS_15S_TTL_DAYS") {
+		t.Errorf("portEnv = %v, want a METRICS_15S_TTL_DAYS error", err)
 	}
 }
