@@ -93,17 +93,21 @@ func TestDeprecationWarningNamesTheReplacement(t *testing.T) {
 // TestRetiredSettingWarningStatesItsEffect covers settings that are read by
 // nothing: the warning says so and what stands in their place, if anything.
 func TestRetiredSettingWarningStatesItsEffect(t *testing.T) {
-	const name, want = "ENVALIAS_TEST_RETIRED", "nothing replaces it"
-	deprecated[name] = replacement{retired: want}
-	t.Cleanup(func() { delete(deprecated, name) })
-	t.Setenv(name, "false")
-	warnings := Apply()
-	idx := slices.IndexFunc(warnings, func(w string) bool { return strings.HasPrefix(w, name+" ") })
-	if idx < 0 {
-		t.Fatalf("no warning for %s, got %v", name, warnings)
-	}
-	if !strings.Contains(warnings[idx], "has no effect") || !strings.Contains(warnings[idx], want) {
-		t.Errorf("warning does not say %s has no effect and %q: %q", name, want, warnings[idx])
+	for name, want := range map[string]string{
+		"METRICS_15S_ENABLED": "the metric retention tiers always exist",
+		"COMPAT_4_0_19":       "nothing replaces it",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "false")
+			warnings := Apply()
+			idx := slices.IndexFunc(warnings, func(w string) bool { return strings.HasPrefix(w, name+" ") })
+			if idx < 0 {
+				t.Fatalf("no warning for %s, got %v", name, warnings)
+			}
+			if !strings.Contains(warnings[idx], "has no effect") || !strings.Contains(warnings[idx], want) {
+				t.Errorf("warning does not say %s has no effect and %q: %q", name, want, warnings[idx])
+			}
+		})
 	}
 }
 
