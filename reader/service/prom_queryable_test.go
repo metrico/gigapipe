@@ -91,17 +91,19 @@ func TestReshuffleSeries_DifferentFpSameLabels(t *testing.T) {
 		LabelsGetter: getter,
 		Fp:           2,
 		Samples: []model.Sample{
-			{TimestampMs: 20, Value: 2},
+			{TimestampMs: 10, Value: 2},
 		},
 	}
 	c := &CLokiQuerier{}
 	out := c.ReshuffleSeries([]*model.SeriesV2{s1, s2})
 
-	if len(out) != 1 {
-		t.Fatalf("expected 1 series, got %d", len(out))
+	if len(out) != 2 {
+		t.Fatalf("expected 2 series, got %d", len(out))
 	}
-	if len(out[0].Samples) != 2 {
-		t.Fatalf("expected 2 merged samples, got %d", len(out[0].Samples))
+	for i, s := range out {
+		if len(s.Samples) != 1 {
+			t.Fatalf("series %d: expected 1 sample, got %d", i, len(s.Samples))
+		}
 	}
 }
 
@@ -389,5 +391,21 @@ func TestApplyStaleMarkers_TaggedSubstituteGaps(t *testing.T) {
 	}
 	if len(out[0].Samples) != 6 || len(stale) != 2 || stale[0] != 180000 || stale[1] != 360000 {
 		t.Fatalf("stale markers at %v in %+v, want at 180000 and 360000", stale, out[0].Samples)
+	}
+}
+
+func TestReshuffleSeries_InterleavedFpsSameLabels(t *testing.T) {
+	g := &stubLabelsGetter{byFp: map[uint64]model.Labels{
+		1: mkLabels("job", "j"), 2: mkLabels("job", "j"),
+	}}
+	mk := func(fp uint64, ts int64) *model.SeriesV2 {
+		return &model.SeriesV2{LabelsGetter: g, Fp: fp, Samples: []model.Sample{{TimestampMs: ts, Value: 1}}}
+	}
+	out := (&CLokiQuerier{}).ReshuffleSeries([]*model.SeriesV2{mk(1, 10), mk(2, 10), mk(2, 20)})
+	if len(out) != 2 {
+		t.Fatalf("expected 2 series, got %d", len(out))
+	}
+	if out[1].Fp != 2 || len(out[1].Samples) != 2 {
+		t.Fatalf("expected fp 2 merged into 2 samples, got fp %d with %+v", out[1].Fp, out[1].Samples)
 	}
 }

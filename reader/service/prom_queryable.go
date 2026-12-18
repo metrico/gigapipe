@@ -359,15 +359,14 @@ func (c *CLokiQuerier) Select(ctx context.Context, sortSeries bool, hints *stora
 	return &res
 }
 
-// ReshuffleSeries merges series that resolve to the same label set (this can
-// happen when a single logical series is split across interleaved ClickHouse
-// blocks and ends up in more than one *model.SeriesV2 entry). The duplicate's
-// samples are merged into the first entry and the duplicate itself must be
-// dropped from the returned slice - the prometheus engine errors out with
-// "vector cannot contain metrics with the same labelset" if two series with
-// identical labels are both kept.
+// ReshuffleSeries merges entries that share a fingerprint and label set (one
+// series split across interleaved ClickHouse blocks) into the first entry and
+// drops the duplicate. Entries with equal labels but different fingerprints are
+// kept apart, so the engine reports "vector cannot contain metrics with the
+// same labelset".
 func (c *CLokiQuerier) ReshuffleSeries(series []*model.SeriesV2) []*model.SeriesV2 {
 	seriesMap := make(map[uint64]*model.SeriesV2, len(series)*2)
+	seenLabels := make(map[uint64]uint64, len(series)*2)
 	out := series[:0]
 	for _, ent := range series {
 		lbls := ent.LabelsGetter.Get(ent.Fp)
@@ -377,16 +376,20 @@ func (c *CLokiQuerier) ReshuffleSeries(series []*model.SeriesV2) []*model.Series
 		}
 		str := bytes.Join(strLabels, []byte(" "))
 		_fp := cityhash102.CityHash64(str, uint32(len(str)))
-		if chunk, ok := seriesMap[_fp]; ok {
+		if firstFp, ok := seenLabels[_fp]; ok {
 			logger.Error(fmt.Sprintf("Warning: double labels set found [%d - %d]: %s",
-				chunk.Fp, ent.Fp, string(str)))
+				firstFp, ent.Fp, string(str)))
+		} else {
+			seenLabels[_fp] = ent.Fp
+		}
+		if chunk, ok := seriesMap[ent.Fp]; ok {
 			chunk.Samples = append(chunk.Samples, ent.Samples...)
 			slices.SortFunc(chunk.Samples, func(a, b model.Sample) int {
 				return cmp.Compare(a.TimestampMs, b.TimestampMs)
 			})
 			// duplicate merged into chunk - drop it from the output
 		} else {
-			seriesMap[_fp] = ent
+			seriesMap[ent.Fp] = ent
 			out = append(out, ent)
 		}
 	}
