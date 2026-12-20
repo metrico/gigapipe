@@ -1,6 +1,7 @@
 package prof_transpiler
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -54,5 +55,33 @@ func TestQuotedServiceNameUsesColumn(t *testing.T) {
 	}
 	if !strings.Contains(global[0], "service_name") {
 		t.Errorf("column matcher %q must match service_name", global[0])
+	}
+}
+
+func TestRegexMatcherMatchesWholeValue(t *testing.T) {
+	matchCall := regexp.MustCompile(`match\([^,]+, '([^']*)'\)\)? (==|!=) \(?1\)?`)
+	cases := []struct {
+		op, pattern, value string
+		want               bool
+	}{
+		{"=~", "ad", "load-generator", false},
+		{"!~", "ad", "load-generator", true},
+		{"=~", "ad", "ad", true},
+		{"!~", "ad", "ad", false},
+		{"=~", "a.*", "a\nb", true},
+	}
+	for _, c := range cases {
+		for _, name := range []string{"service_name", "env"} {
+			global, kv := renderMatchers(t, `{`+name+c.op+`"`+c.pattern+`"}`)
+			rendered := strings.Join(append(global, kv...), " ")
+			m := matchCall.FindStringSubmatch(rendered)
+			if m == nil {
+				t.Fatalf("no match() call in %s", rendered)
+			}
+			got := regexp.MustCompile(m[1]).MatchString(c.value) == (m[2] == "==")
+			if got != c.want {
+				t.Errorf("%s%s%q on %q: got %v, want %v\n%s", name, c.op, c.pattern, c.value, got, c.want, rendered)
+			}
+		}
 	}
 }

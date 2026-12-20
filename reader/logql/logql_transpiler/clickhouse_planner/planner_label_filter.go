@@ -8,6 +8,7 @@ import (
 
 	"github.com/metrico/qryn/v5/reader/logql/logql_parser"
 	"github.com/metrico/qryn/v5/reader/logql/logql_transpiler/shared"
+	"github.com/metrico/qryn/v5/reader/utils/regexmatch"
 	sql "github.com/metrico/qryn/v5/reader/utils/sql_select"
 )
 
@@ -161,6 +162,9 @@ func (s *LabelFilterPlanner) makeSimpleStrSqlCond(_ *shared.PlannerContext, expr
 	val, err := expr.StrVal.Unquote()
 	if err != nil {
 		return nil, err
+	}
+	if expr.Fn == "=~" || expr.Fn == "!~" {
+		val = regexmatch.AnchorLabelRegex(val)
 	}
 	return sqlOp(label, sql.NewStringVal(val)), nil
 }

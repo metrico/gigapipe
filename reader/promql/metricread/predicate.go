@@ -4,6 +4,7 @@ package metricread
 import (
 	"strings"
 
+	"github.com/metrico/qryn/v5/reader/utils/regexmatch"
 	sql "github.com/metrico/qryn/v5/reader/utils/sql_select"
 	prommodel "github.com/prometheus/common/model"
 	"github.com/prometheus/prometheus/model/labels"
@@ -41,9 +42,9 @@ func matcherPredicate(m *labels.Matcher) string {
 	case labels.MatchNotEqual:
 		return col + " != " + quote(m.Value)
 	case labels.MatchRegexp:
-		return "match(" + col + ", " + quote("^(?:"+m.Value+")$") + ")"
+		return "match(" + col + ", " + quote(regexmatch.AnchorLabelRegex(m.Value)) + ")"
 	case labels.MatchNotRegexp:
-		return "NOT match(" + col + ", " + quote("^(?:"+m.Value+")$") + ")"
+		return "NOT match(" + col + ", " + quote(regexmatch.AnchorLabelRegex(m.Value)) + ")"
 	default:
 		return col + " = " + quote(m.Value)
 	}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/metrico/qryn/v5/reader/logql/logql_parser"
 	"github.com/metrico/qryn/v5/reader/logql/logql_transpiler/shared"
+	"github.com/metrico/qryn/v5/reader/utils/regexmatch"
 )
 
 type LabelFilterPlanner struct {
@@ -105,7 +106,7 @@ func (a *LabelFilterPlanner) stringSimpleFilter(filter *logql_parser.SimpleLabel
 			return strVal != m[filter.Label.Name]
 		}, nil
 	case "=~":
-		re, err := regexp.Compile(strVal)
+		re, err := regexp.Compile(regexmatch.AnchorLabelRegex(strVal))
 		if err != nil {
 			return nil, err
 		}
@@ -113,7 +114,7 @@ func (a *LabelFilterPlanner) stringSimpleFilter(filter *logql_parser.SimpleLabel
 			return re.MatchString(m[filter.Label.Name])
 		}, nil
 	case "!~":
-		re, err := regexp.Compile(strVal)
+		re, err := regexp.Compile(regexmatch.AnchorLabelRegex(strVal))
 		if err != nil {
 			return nil, err
 		}

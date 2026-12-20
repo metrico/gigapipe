@@ -6,6 +6,7 @@ import (
 	"github.com/metrico/qryn/v5/reader/logql/logql_transpiler/clickhouse_planner"
 	"github.com/metrico/qryn/v5/reader/logql/logql_transpiler/shared"
 	"github.com/metrico/qryn/v5/reader/prof/prof_parser"
+	"github.com/metrico/qryn/v5/reader/utils/regexmatch"
 	sql "github.com/metrico/qryn/v5/reader/utils/sql_select"
 )
 
@@ -50,6 +51,9 @@ func (s *StreamSelectorPlanner) getMatchers() (*matchersResponse, error) {
 		_str, err := selector.Val.Unquote()
 		if err != nil {
 			return nil, err
+		}
+		if selector.Op == "=~" || selector.Op == "!~" {
+			_str = regexmatch.AnchorLabelRegex(_str)
 		}
 		var clause sql.SQLCondition
 		switch selector.Name {

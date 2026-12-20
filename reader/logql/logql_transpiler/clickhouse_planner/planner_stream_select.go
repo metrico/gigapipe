@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/metrico/qryn/v5/reader/logql/logql_transpiler/shared"
+	"github.com/metrico/qryn/v5/reader/utils/regexmatch"
 	sql "github.com/metrico/qryn/v5/reader/utils/sql_select"
 )
 
@@ -59,10 +60,10 @@ func (s *StreamSelectPlanner) Process(ctx *shared.PlannerContext) (sql.ISelect, 
 			valClause = sql.Neq(sql.NewRawObject("val"), sql.NewStringVal(s.Values[i]))
 		case "=~":
 			valClause = sql.Eq(&SqlMatch{
-				col: sql.NewRawObject("val"), pattern: s.Values[i]}, sql.NewIntVal(1))
+				col: sql.NewRawObject("val"), pattern: regexmatch.AnchorLabelRegex(s.Values[i])}, sql.NewIntVal(1))
 		case "!~":
 			valClause = sql.Eq(&SqlMatch{
-				col: sql.NewRawObject("val"), pattern: s.Values[i]}, sql.NewIntVal(0))
+				col: sql.NewRawObject("val"), pattern: regexmatch.AnchorLabelRegex(s.Values[i])}, sql.NewIntVal(0))
 		default:
 			return nil, &shared.NotSupportedError{
 				Msg: fmt.Sprintf("%s op not supported", s.Ops[i]),
