@@ -155,24 +155,6 @@ func rotateDB(dbObject *config.ClokiBaseDataBase) error {
 		dbObject.StoragePolicy, logger.Logger)
 }
 
-func RecodecDB(dbObject *config.ClokiBaseDataBase) error {
-	connDb, err := maintenance.ConnectV2(dbObject, true)
-	if err != nil {
-		return err
-	}
-	defer connDb.Close()
-	return UpdateTextCodec(connDb, dbObject.ClusterName != "", dbObject.TextCodec)
-}
-
-func ReindexDB(dbObject *config.ClokiBaseDataBase) error {
-	connDb, err := maintenance.ConnectV2(dbObject, true)
-	if err != nil {
-		return err
-	}
-	defer connDb.Close()
-	return UpdateLogsIndex(connDb, dbObject.ClusterName != "", dbObject.LogsIndex, int(dbObject.LogsIndexGranularity))
-}
-
 // tierLifetimes is the tier lifetimes of dbObject under the configured metric retention settings.
 func tierLifetimes(dbObject *config.ClokiBaseDataBase) metricretention.Tiers {
 	return metricretention.Configured().Tiers(dbObject.TTLDays, nil)
