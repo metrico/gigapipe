@@ -43,8 +43,11 @@ With `CLUSTER_NAME` set, every metric table has a `Distributed` table over it, n
 | `metric_metadata` | `metric_metadata_dist` | `cityHash64(name)` |
 | `metric_label_names` | `metric_label_names_dist` | `rand()` |
 
-- **Shard placement.** A block inserted into `metric_samples_in_dist` lands on the shard of its series' fingerprint, and that shard's materialized views fill its raw samples and both aggregate tiers, so a series' raw samples, tier buckets, series row and exemplars are all on one shard.
-- **Sharding keys.** The samples, tier, series and exemplar tables are all sharded by `fingerprint`, which keeps each series on one shard; do not change the keys above.
+- **Shard placement.** Samples are written to `metric_samples_in_dist`. Each block lands on the shard of its series' fingerprint, and that shard's materialized views fill its raw samples and both aggregate tiers, so a series' raw samples, tier buckets, series row and exemplars are all on one shard.
+- **Reads.** PromQL reads the `_dist` tables, and each shard filters its own samples by its own `metric_series` rows.
+- **Sharding keys.** Reads are correct only while the samples, tier, series and exemplar tables are all sharded by `fingerprint`; do not change the keys above.
+- **Label names.** Each shard keeps the label names of its own series in `metric_label_names`, so one name has rows on several shards; `/api/v1/labels` without a selector merges them on the initiator. The `rand()` key of its `Distributed` table places only rows inserted through it.
+- **Sender affinity.** With several writers, every sample of one series must reach the same writer, for example through a load balancer that is sticky per sender. In-order remote write already needs this. Without it the aggregate tiers can miss pairs of samples, so `rate`, `increase`, `resets` and `changes` served from a tier can be wrong. Raw samples stay exact.
 
 ## Environment variable names
 
@@ -55,7 +58,8 @@ The former `QRYN_` and `CLOKI_` prefixes are still accepted so existing
 deployments keep working unchanged. At start-up each `GIGAPIPE_` variable is
 applied to its legacy equivalent, so when both are set the `GIGAPIPE_` value is
 the one that takes effect. Setting only a legacy name logs a deprecation
-warning naming the variable to move to.
+warning naming the variable to move to. Setting `METRICS_15S_ENABLED` or
+`COMPAT_4_0_19`, which nothing reads, logs a warning that it has no effect.
 
 Variables that are not Gigapipe-specific — `CLICKHOUSE_*`, `PORT`, `HOST`,
 `BULK_*` and so on — are unprefixed and unchanged.
@@ -85,19 +89,14 @@ Variables that are not Gigapipe-specific — `CLICKHOUSE_*`, `PORT`, `HOST`,
 - **`ADVANCED_PROMETHEUS_MAX_SAMPLES`** - Maximum number of samples returned in Prometheus queries
 - **`ADVANCED_OMIT_EMPTY_VALUES`** - Omit empty values in query results (`true`, `false`)
 - **`OMIT_CREATE_TABLES`** - Skip the schema step (table creation and upgrade) on start in `all`, `writer` and `init_only` mode (`true`, `false`)
-- **`COMPAT_4_0_19`** - Enable compatibility mode for v4.0.19 behavior (`true`, `false`)
 
 ## Storage and Retention
 
-- **`SAMPLES_DAYS`** - TTL in days for stored samples, and the default lifetime of raw metric samples (default: `7`)
+- **`SAMPLES_DAYS`** - TTL in days for logs, traces and profiles, and the default lifetime of raw metric samples (default: `7`). A request's `X-Ttl-Days` header (`x-ttl-days` gRPC metadata) or a `__ttl_days__` label sets the TTL of the log rows it carries; metric samples ignore both and live as long as their tier (see [Metric retention tiers](#metric-retention-tiers)), and `__ttl_days__` is dropped from their labels.
 - **`STORAGE_POLICY`** - ClickHouse storage policy name for data placement
-- **`METRICS_15S_ENABLED`** - Aggregate metric samples into the `metrics_15s` rollup table (default: `true`). Set to `false` to stop the aggregation and delete the stored metric rollups; metric queries are then served from raw samples. Log queries keep using the table either way. At 15-second scrape resolution the rollup stores roughly one row per raw sample at several times the disk cost, so disabling it trades PromQL query speed on large windows for disk space. Re-enabling resumes aggregation from that moment: queries reaching back into the disabled period keep using raw samples.
-
-  > **Warning:** disabling deletes the stored metric rollups permanently, and the delete cannot be undone by re-enabling. Metric history survives only where `samples_v3` still holds it, so check the raw retention first: if `samples_v3` has been given a shorter TTL than `metrics_15s` (`METRICS_15S_TTL_DAYS`, or a hand-edited TTL), the rollup is the only remaining copy of the older metric data and disabling destroys it.
-
-- **`METRICS_15S_TTL_DAYS`** - TTL in days for the `metrics_15s` rollup table (default: the database's samples TTL). A value that is not a positive whole number logs a warning at start-up, and the default applies. This sets when rollup rows are dropped; any move-to-disk rules from the samples retention policy still apply to the table unchanged, so a longer rollup TTL keeps rows past the point where the policy has already moved them to colder storage.
+- **`METRICS_15S_TTL_DAYS`** - TTL in days for the `metrics_15s` table, the 15-second log rollup that LogQL `rate` and `count_over_time` over a plain stream selector read (default: the database's samples TTL). A value that is not a positive whole number logs a warning at start-up, and the default applies. This sets when rollup rows are dropped; any move-to-disk rules from the samples retention policy still apply to the table unchanged, so a longer rollup TTL keeps rows past the point where the policy has already moved them to colder storage.
   - LogQL `rate` and `count_over_time` with no parser, `keep`, `drop`, `unwrap` or non-empty line filter read `metrics_15s` when every evaluation time, the range and the offset are multiples of 15 seconds, so that the window at `T` counts Loki's `(T-R, T]`; otherwise they read every raw line.
-  - The schema upgrade records a cutoff: a 15-second cell boundary at least a minute after the later of the upgrade and the newest stored cell (on a fresh install, the start of time). For lines before the cutoff, these queries also read the raw lines exactly on a window edge, so those windows need the raw retention too. Keep both TTLs equal while such windows are queried: where one table holds lines the other lacks (past either TTL, or before `metrics_15s` was enabled), these counts are wrong. From the cutoff on, `metrics_15s` alone serves them.
+  - The schema upgrade records a cutoff: a 15-second cell boundary at least a minute after the later of the upgrade and the newest stored cell (on a fresh install, the start of time). For lines before the cutoff, these queries also read the raw lines exactly on a window edge, so those windows need the raw retention too. Keep both TTLs equal while such windows are queried: where one table holds lines the other lacks (past either TTL, or before `metrics_15s` was created), these counts are wrong. From the cutoff on, `metrics_15s` alone serves them.
   - Unless the query is a `sum` over them, these read `metrics_15s` per stream and hold one value per stream and evaluation time while they run (`max`, `min`, `count`, `avg`, `stddev` or `stdvar` by, `topk`, or no aggregation). Operators cap that in the ClickHouse server profile: `max_memory_usage` limits a query, and `max_bytes_before_external_group_by` and `max_bytes_before_external_sort` let its aggregations and sorts spill to disk.
 
 ### Metric retention tiers
@@ -114,7 +113,7 @@ Metric samples are kept in three retention tiers, each a table with its own life
 - **`GIGAPIPE_METRICS_5M_DAYS`** - Lifetime in days of the 5-minute tier (default: the larger of `30` and the raw tier's days)
 - **`GIGAPIPE_METRICS_1H_DAYS`** - Lifetime in days of the 1-hour tier (default: the larger of `90` and the 5m tier's days). The series index lives as long as this tier, so every stored bucket keeps its labels.
 
-Each value must be a positive whole number of days, and a coarser tier must live at least as long as a finer one: raw ≤ 5m ≤ 1h. A default follows the finer tier up, so only values that are set can break the rule. Neither problem stops start-up: a value that is not a positive whole number logs a warning naming the variable and the value, and the default applies; a coarser tier set shorter than a finer one logs a warning and takes the finer tier's lifetime.
+Each value must be a positive whole number of days, and a coarser tier must live at least as long as a finer one: raw ≤ 5m ≤ 1h. A default follows the finer tier up, so only values that are set can break the rule. Neither problem stops start-up: a value that is not a positive whole number logs a warning naming the variable and the value, and the default applies; a coarser tier set shorter than a finer one logs a warning and takes the finer tier's lifetime. Every tier is always written; to keep no long history, give the coarser tiers the same lifetime as raw.
 
 The lifetimes, the `STORAGE_POLICY` and the move-to-disk rules of the retention policy are applied to the metric tables each time start-up initializes the database (every start in `all`, `writer` and `init_only` mode unless `OMIT_CREATE_TABLES` is set), as they are to the other tables.
 
@@ -320,6 +319,8 @@ the results back as new series. It is single-tenant and recording-only
 - **`GIGAPIPE_RULER_POLL_INTERVAL`** - How often rule groups are reloaded from storage and rescheduled, as a Go duration (e.g. `15s`, `1m`; default: `30s`).
 - **`GIGAPIPE_RULER_MAX_LOGQL_RESULT_BYTES`** - Maximum size, in bytes, of a single LogQL recording-rule result buffered before parsing; a rule exceeding it fails that evaluation (default: `10485760`, i.e. 10 MiB).
 
+Set `GIGAPIPE_RULER_ENABLED` on exactly one instance. Instances do not coordinate: a second instance with the ruler enabled evaluates every rule again and double-counts recorded series in the aggregate tiers. The rule endpoints are served only where the ruler is enabled.
+
 ## Self-Profiling
 
 - **`PYROSCOPE_SERVER_ADDRESS`** - Pyroscope server URL (e.g., `http://pyroscope:4040`)
@@ -374,6 +375,8 @@ SETTINGS skip_unavailable_shards = 1;
 ```
 
 `skip_unavailable_shards=1` ensures queries continue even if some shards are temporarily unavailable.
+
+Metrics are read the same way: `metric_samples`, `metrics_5m`, `metrics_1h`, `metric_series`, `metric_exemplars`, `metric_metadata` and `metric_label_names` each need a table with the read suffix, sharded by the keys listed in [Metrics on a cluster](#metrics-on-a-cluster).
 
 ### Backward Compatibility
 
