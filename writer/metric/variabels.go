@@ -41,4 +41,20 @@ var (
 			0.75: 200,
 			0.90: 200}, // Error tolerance of +/- 200ms
 	})
+	PatternQueueBytes = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "pattern_queue_bytes",
+		Help: "Log text waiting for pattern extraction in bytes",
+	})
+	PatternLinesDropped = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "pattern_lines_dropped_total",
+		Help: "Log lines left out of pattern extraction because the pattern queue was full. The lines themselves are stored",
+	})
+	PatternLinesTooLong = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "pattern_lines_too_long_total",
+		Help: "Log lines left out of pattern extraction because of their length. The lines themselves are stored",
+	})
+	PatternSamplesDropped = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "pattern_samples_dropped_total",
+		Help: "Pattern rows not written because too many pattern inserts were waiting",
+	})
 )

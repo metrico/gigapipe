@@ -270,6 +270,24 @@ func portEnv(cfg *clconfig.ClokiConfig) error {
 		}
 	}
 
+	// Longest log line in KB that takes part in pattern extraction, 0 for no limit (default is 16)
+	if os.Getenv("LOG_PATTERN_MAX_LINE_KB") != "" {
+		cfg.Setting.DRILLDOWN_SETTINGS.LogPatternsMaxLineKB, err = strconv.Atoi(
+			os.Getenv("LOG_PATTERN_MAX_LINE_KB"))
+		if err != nil {
+			return err
+		}
+	}
+
+	// Log text in MB that may wait for pattern extraction (default is 64)
+	if os.Getenv("LOG_PATTERN_QUEUE_MB") != "" {
+		cfg.Setting.DRILLDOWN_SETTINGS.LogPatternsQueueMB, err = strconv.Atoi(
+			os.Getenv("LOG_PATTERN_QUEUE_MB"))
+		if err != nil {
+			return err
+		}
+	}
+
 	if os.Getenv("LOG_LEVEL") != "" {
 		cfg.Setting.LOG_SETTINGS.Level = os.Getenv("LOG_LEVEL")
 	}

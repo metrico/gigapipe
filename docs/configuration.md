@@ -135,6 +135,8 @@ The lifetimes, the `STORAGE_POLICY` and the move-to-disk rules of the retention 
 - **`LOG_DRILLDOWN`** - Enable log pattern detection and drilldown features (`true`, `false`)
 - **`LOG_PATTERN_SIMILARITY`** - Similarity threshold for pattern grouping, range 0-1 (default: `0.7`). Higher values require more similarity.
 - **`LOG_PATTERN_READ_LIMIT`** - Maximum number of log patterns to read per request (default: `300`)
+- **`LOG_PATTERN_MAX_LINE_KB`** - Log lines longer than this many KB are left out of pattern extraction; they are still stored (default: `16`, `0` for no limit). Config key: `drilldown_settings.patterns_max_line_kb`
+- **`LOG_PATTERN_QUEUE_MB`** - Log text in MB that may wait for pattern extraction. Lines that do not fit are left out of patterns and counted in `pattern_lines_dropped_total` (default: `64`). Config key: `drilldown_settings.patterns_queue_mb`
 
 ## TraceQL
 
