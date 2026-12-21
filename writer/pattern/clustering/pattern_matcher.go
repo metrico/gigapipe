@@ -11,20 +11,21 @@ type patternMatcherV1 struct {
 }
 
 func newPatternMatcherV1(pattern []Token) patternMatcherV1 {
-	res := patternMatcherV1{
-		parts: make([]string, 1, len(pattern)),
-	}
+	res := patternMatcherV1{parts: make([]string, 0, 1)}
+	var part strings.Builder
 	for i, t := range pattern {
 		if t.Type == Generalized {
 			res.unknownPrefix = res.unknownPrefix || (i == 0)
 			res.unknownSuffix = res.unknownSuffix || (i == len(pattern)-1)
-			if res.parts[len(res.parts)-1] != "" {
-				res.parts = append(res.parts, "")
+			if part.Len() > 0 {
+				res.parts = append(res.parts, part.String())
+				part.Reset()
 			}
 			continue
 		}
-		res.parts[len(res.parts)-1] += t.Value
+		part.WriteString(t.Value)
 	}
+	res.parts = append(res.parts, part.String())
 	return res
 }
 
