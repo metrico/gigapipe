@@ -261,7 +261,6 @@ func TestStartResolvesTheMetricTiersOfEachDatabase(t *testing.T) {
 
 func TestStartConfiguresTheRawTierFromSamplesDaysAndTheGigapipeSettings(t *testing.T) {
 	t.Setenv("SAMPLES_DAYS", "12")
-	t.Setenv("GIGAPIPE_METRICS_1H_DAYS", "")
 	t.Setenv("GIGAPIPE_METRICS_1H_DAYS", "400")
 	envalias.Apply()
 	cfg := configWithDatabases(t)

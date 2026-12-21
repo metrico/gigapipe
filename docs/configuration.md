@@ -51,12 +51,11 @@ With `CLUSTER_NAME` set, every metric table has a `Distributed` table over it, n
 Gigapipe's own variables are prefixed **`GIGAPIPE_`**. New deployments should
 use that prefix.
 
-The former `QRYN_` and `CLOKI_` prefixes, and the unprefixed metric tier names
-listed under [Metric retention tiers](#metric-retention-tiers), are still
-accepted so existing deployments keep working unchanged. At start-up each
-`GIGAPIPE_` variable is applied to its legacy equivalent, so when both are set
-the `GIGAPIPE_` value is the one that takes effect. Setting only a legacy name
-logs a deprecation warning naming the variable to move to.
+The former `QRYN_` and `CLOKI_` prefixes are still accepted so existing
+deployments keep working unchanged. At start-up each `GIGAPIPE_` variable is
+applied to its legacy equivalent, so when both are set the `GIGAPIPE_` value is
+the one that takes effect. Setting only a legacy name logs a deprecation
+warning naming the variable to move to.
 
 Variables that are not Gigapipe-specific — `CLICKHOUSE_*`, `PORT`, `HOST`,
 `BULK_*` and so on — are unprefixed and unchanged.
@@ -65,6 +64,8 @@ Variables that are not Gigapipe-specific — `CLICKHOUSE_*`, `PORT`, `HOST`,
 
 - **`GIGAPIPE_LOGIN`** - Username for HTTP basic authentication
 - **`GIGAPIPE_PASSWORD`** - Password for HTTP basic authentication
+- **`QRYN_LOGIN`**, **`QRYN_PASSWORD`** - deprecated aliases
+- **`CLOKI_LOGIN`**, **`CLOKI_PASSWORD`** - deprecated aliases
 
 ## HTTP Settings
 
