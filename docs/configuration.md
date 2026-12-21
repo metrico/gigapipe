@@ -29,6 +29,23 @@ The container image is published to `ghcr.io/metrico/gigapipe:latest` with multi
 - **`CLUSTER_NAME`** - Enables clustered mode and sets the cluster name. When set, gigapipe operates in distributed mode.
 - **`CLICKHOUSE_READ_DIST_SUFFIX`** - Suffix for read-path distributed tables (default: `_dist`). Used for cross-cluster reads in multi-cluster deployments. See [Cross-Cluster Deployment](#cross-cluster-deployment) below.
 
+### Metrics on a cluster
+
+With `CLUSTER_NAME` set, every metric table has a `Distributed` table over it, named with the `_dist` suffix:
+
+| Table | Distributed table | Sharding key |
+|---|---|---|
+| `metric_samples_in` (staging, stores nothing) | `metric_samples_in_dist` | `fingerprint` |
+| `metric_samples` | `metric_samples_dist` | `fingerprint` |
+| `metrics_5m`, `metrics_1h` | `metrics_5m_dist`, `metrics_1h_dist` | `fingerprint` |
+| `metric_series` | `metric_series_dist` | `fingerprint` |
+| `metric_exemplars` | `metric_exemplars_dist` | `fingerprint` |
+| `metric_metadata` | `metric_metadata_dist` | `cityHash64(name)` |
+| `metric_label_names` | `metric_label_names_dist` | `rand()` |
+
+- **Shard placement.** A block inserted into `metric_samples_in_dist` lands on the shard of its series' fingerprint, and that shard's materialized views fill its raw samples and both aggregate tiers, so a series' raw samples, tier buckets, series row and exemplars are all on one shard.
+- **Sharding keys.** The samples, tier, series and exemplar tables are all sharded by `fingerprint`, which keeps each series on one shard; do not change the keys above.
+
 ## Environment variable names
 
 Gigapipe's own variables are prefixed **`GIGAPIPE_`**. New deployments should
@@ -67,21 +84,39 @@ Variables that are not Gigapipe-specific — `CLICKHOUSE_*`, `PORT`, `HOST`,
 - **`ADVANCED_SAMPLES_ORDERING`** - ClickHouse `ORDER BY` clause for the `samples_v3` table (default: `timestamp_ns`). Applies **only when the table is first created** — setting it on a deployment that already has `samples_v3` has no effect, and the sort key cannot be changed by `ALTER`. The value is interpolated into DDL without validation. See [Table Ordering](table-ordering.md).
 - **`ADVANCED_PROMETHEUS_MAX_SAMPLES`** - Maximum number of samples returned in Prometheus queries
 - **`ADVANCED_OMIT_EMPTY_VALUES`** - Omit empty values in query results (`true`, `false`)
-- **`OMIT_CREATE_TABLES`** - Skip table creation on startup (`true`, `false`)
+- **`OMIT_CREATE_TABLES`** - Skip the schema step (table creation and upgrade) on start in `all`, `writer` and `init_only` mode (`true`, `false`)
 - **`COMPAT_4_0_19`** - Enable compatibility mode for v4.0.19 behavior (`true`, `false`)
 
 ## Storage and Retention
 
-- **`SAMPLES_DAYS`** - TTL in days for stored samples (default: `7`)
+- **`SAMPLES_DAYS`** - TTL in days for stored samples, and the default lifetime of raw metric samples (default: `7`)
 - **`STORAGE_POLICY`** - ClickHouse storage policy name for data placement
 - **`METRICS_15S_ENABLED`** - Aggregate metric samples into the `metrics_15s` rollup table (default: `true`). Set to `false` to stop the aggregation and delete the stored metric rollups; metric queries are then served from raw samples. Log queries keep using the table either way. At 15-second scrape resolution the rollup stores roughly one row per raw sample at several times the disk cost, so disabling it trades PromQL query speed on large windows for disk space. Re-enabling resumes aggregation from that moment: queries reaching back into the disabled period keep using raw samples.
 
   > **Warning:** disabling deletes the stored metric rollups permanently, and the delete cannot be undone by re-enabling. Metric history survives only where `samples_v3` still holds it, so check the raw retention first: if `samples_v3` has been given a shorter TTL than `metrics_15s` (`METRICS_15S_TTL_DAYS`, or a hand-edited TTL), the rollup is the only remaining copy of the older metric data and disabling destroys it.
 
-- **`METRICS_15S_TTL_DAYS`** - TTL in days for the `metrics_15s` rollup table (default: the database's samples TTL). This sets when rollup rows are dropped; any move-to-disk rules from the samples retention policy still apply to the table unchanged, so a longer rollup TTL keeps rows past the point where the policy has already moved them to colder storage.
+- **`METRICS_15S_TTL_DAYS`** - TTL in days for the `metrics_15s` rollup table (default: the database's samples TTL). A value that is not a positive whole number logs a warning at start-up, and the default applies. This sets when rollup rows are dropped; any move-to-disk rules from the samples retention policy still apply to the table unchanged, so a longer rollup TTL keeps rows past the point where the policy has already moved them to colder storage.
   - LogQL `rate` and `count_over_time` with no parser, `keep`, `drop`, `unwrap` or non-empty line filter read `metrics_15s` when every evaluation time, the range and the offset are multiples of 15 seconds, so that the window at `T` counts Loki's `(T-R, T]`; otherwise they read every raw line.
   - The schema upgrade records a cutoff: a 15-second cell boundary at least a minute after the later of the upgrade and the newest stored cell (on a fresh install, the start of time). For lines before the cutoff, these queries also read the raw lines exactly on a window edge, so those windows need the raw retention too. Keep both TTLs equal while such windows are queried: where one table holds lines the other lacks (past either TTL, or before `metrics_15s` was enabled), these counts are wrong. From the cutoff on, `metrics_15s` alone serves them.
   - Unless the query is a `sum` over them, these read `metrics_15s` per stream and hold one value per stream and evaluation time while they run (`max`, `min`, `count`, `avg`, `stddev` or `stdvar` by, `topk`, or no aggregation). Operators cap that in the ClickHouse server profile: `max_memory_usage` limits a query, and `max_bytes_before_external_group_by` and `max_bytes_before_external_sort` let its aggregations and sorts spill to disk.
+
+### Metric retention tiers
+
+Metric samples are kept in three retention tiers, each a table with its own lifetime in whole days:
+
+| Tier | Table | Resolution | Setting | Default |
+|---|---|---|---|---|
+| raw | `metric_samples` | as received | `GIGAPIPE_METRICS_RAW_DAYS` | `SAMPLES_DAYS` |
+| 5m | `metrics_5m` | 5 minutes | `GIGAPIPE_METRICS_5M_DAYS` | the larger of `30` and the raw tier's days |
+| 1h | `metrics_1h` | 1 hour | `GIGAPIPE_METRICS_1H_DAYS` | the larger of `90` and the 5m tier's days |
+
+- **`GIGAPIPE_METRICS_RAW_DAYS`** - Lifetime in days of raw metric samples and their exemplars (default: `SAMPLES_DAYS`, or the database's `ttl_days` in a config file)
+- **`GIGAPIPE_METRICS_5M_DAYS`** - Lifetime in days of the 5-minute tier (default: the larger of `30` and the raw tier's days)
+- **`GIGAPIPE_METRICS_1H_DAYS`** - Lifetime in days of the 1-hour tier (default: the larger of `90` and the 5m tier's days). The series index lives as long as this tier, so every stored bucket keeps its labels.
+
+Each value must be a positive whole number of days, and a coarser tier must live at least as long as a finer one: raw ≤ 5m ≤ 1h. A default follows the finer tier up, so only values that are set can break the rule. Neither problem stops start-up: a value that is not a positive whole number logs a warning naming the variable and the value, and the default applies; a coarser tier set shorter than a finer one logs a warning and takes the finer tier's lifetime.
+
+The lifetimes, the `STORAGE_POLICY` and the move-to-disk rules of the retention policy are applied to the metric tables each time start-up initializes the database (every start in `all`, `writer` and `init_only` mode unless `OMIT_CREATE_TABLES` is set), as they are to the other tables.
 
 ## Mode
 

@@ -34,3 +34,12 @@ var RulesScript string
 
 //go:embed rules_dist.sql
 var RulesDistScript string
+
+//go:embed metrics.sql
+var MetricsScript string
+
+//go:embed metrics_tier.sql
+var MetricsTierScript string
+
+//go:embed metrics_dist.sql
+var MetricsDistScript string

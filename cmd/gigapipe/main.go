@@ -31,6 +31,7 @@ import (
 	"github.com/metrico/qryn/v5/shared/commonroutes"
 	"github.com/metrico/qryn/v5/shared/distconfig"
 	"github.com/metrico/qryn/v5/shared/envalias"
+	"github.com/metrico/qryn/v5/shared/metricretention"
 	"github.com/metrico/qryn/v5/view"
 	"github.com/metrico/qryn/v5/writer"
 	writergrpc "github.com/metrico/qryn/v5/writer/grpc"
@@ -278,8 +279,18 @@ func portEnv(cfg *clconfig.ClokiConfig) error {
 		cfg.Setting.LOG_SETTINGS.Level = os.Getenv("LOG_LEVEL")
 	}
 
+	metricSettings := metricretention.FromEnv(os.Getenv, warn)
+	for _, db := range cfg.Setting.DATABASE_DATA {
+		metricSettings.Tiers(db.TTLDays, func(w string) {
+			warn(fmt.Sprintf("database %q (ttl_days %d): %s", db.Name, db.TTLDays, w))
+		})
+	}
+	metricretention.Configure(metricSettings)
 	return nil
 }
+
+// warn reports a start-up configuration problem that does not stop start-up.
+var warn = func(w string) { fmt.Fprintln(os.Stderr, "warning:", w) }
 
 func main() {
 	// Before anything reads configuration: make the GIGAPIPE_ variables new
