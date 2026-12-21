@@ -5,6 +5,7 @@ import (
 
 	"github.com/metrico/qryn/v5/reader/model"
 	"github.com/prometheus/prometheus/model/labels"
+	"github.com/prometheus/prometheus/model/value"
 )
 
 // stubLabelsGetter is a minimal model.ILabelsGetter backed by a map, for
@@ -136,5 +137,48 @@ func TestReshuffleSeries_DistinctLabelSets(t *testing.T) {
 	}
 	if out[0].Samples[0].TimestampMs != 10 || out[1].Samples[0].TimestampMs != 20 {
 		t.Fatalf("samples should be untouched")
+	}
+}
+
+// TestAppendStaleMarker_NoMarkerAtQueryEdge verifies we do NOT emit a stale
+// marker for a series that is still live at the query window edge. Prometheus
+// only stale-marks a series that actually stops.
+func TestAppendStaleMarker_NoMarkerAtQueryEdge(t *testing.T) {
+	const step = int64(15000)
+	// Last sample is within one step of the query end -> still live.
+	const queryEnd = int64(130000 + 5000)
+	in := []model.Sample{
+		{TimestampMs: 115000, Value: 1},
+		{TimestampMs: 130000, Value: 3},
+	}
+
+	out := appendStaleMarker(in, step, queryEnd)
+
+	if len(out) != len(in) {
+		t.Fatalf("expected no marker at the query edge, got %d samples: %+v", len(out), out)
+	}
+	for _, s := range out {
+		if value.IsStaleNaN(s.Value) {
+			t.Fatalf("unexpected stale marker for a series live at the query edge: %+v", out)
+		}
+	}
+}
+
+// TestAppendStaleMarker_EmptySeries verifies no marker and no panic for empty
+// input.
+func TestAppendStaleMarker_EmptySeries(t *testing.T) {
+	out := appendStaleMarker(nil, 15000, 1_000_000)
+	if len(out) != 0 {
+		t.Fatalf("expected empty output for empty input, got %+v", out)
+	}
+}
+
+// TestAppendStaleMarker_ZeroStepNoop verifies that with an unknown/zero step we
+// do not fabricate a marker at a bogus timestamp.
+func TestAppendStaleMarker_ZeroStepNoop(t *testing.T) {
+	in := []model.Sample{{TimestampMs: 100000, Value: 1}}
+	out := appendStaleMarker(in, 0, 1_000_000)
+	if len(out) != len(in) {
+		t.Fatalf("expected no marker with zero step, got %+v", out)
 	}
 }

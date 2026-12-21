@@ -5,11 +5,14 @@ import (
 	"cmp"
 	"context"
 	gosql "database/sql"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	prommodel "github.com/prometheus/common/model"
 
 	"github.com/metrico/qryn/v5/reader/model"
 	"github.com/metrico/qryn/v5/reader/plugins"
@@ -20,6 +23,7 @@ import (
 	"github.com/prometheus/prometheus/model/labels"
 	"github.com/prometheus/prometheus/storage"
 	"github.com/prometheus/prometheus/util/annotations"
+	"golang.org/x/sync/errgroup"
 )
 
 type StatsStore struct {
@@ -107,6 +111,25 @@ type CLokiQuerier struct {
 	cancels []context.CancelFunc
 }
 
+// appendStaleMarker ends each run of a substitute series' points, taken one step apart, with a
+// stale marker one step past its last point, unless that is past the query end or the step is
+// unknown (0).
+func appendStaleMarker(samples []model.Sample, stepMs int64, queryEndMs int64) []model.Sample {
+	if len(samples) == 0 || stepMs <= 0 {
+		return samples
+	}
+	res := make([]model.Sample, 0, len(samples)+1)
+	for i, s := range samples {
+		res = append(res, s)
+		markerTs := s.TimestampMs + stepMs
+		if markerTs > queryEndMs || i+1 < len(samples) && samples[i+1].TimestampMs <= markerTs {
+			continue
+		}
+		res = append(res, model.Sample{TimestampMs: markerTs, Value: model.StaleMarkerValue})
+	}
+	return res
+}
+
 // Select starts the selector's reads and returns at once; the set's first Next or Err waits
 // for them, so the engine's selectors read concurrently.
 func (c *CLokiQuerier) Select(ctx context.Context, sortSeries bool, hints *storage.SelectHints,
@@ -132,7 +155,11 @@ func (c *CLokiQuerier) Select(ctx context.Context, sortSeries bool, hints *stora
 			series []*model.SeriesV2
 			err    error
 		)
-		series, err = c.selectRaw(ctx, hints, matchers)
+		if sub := c.substitute(matchers); sub != nil {
+			series, err = c.selectSubstitute(ctx, sub)
+		} else {
+			series, err = c.selectRaw(ctx, hints, matchers)
+		}
 		if err != nil {
 			set.set = model.SeriesSet{Error: err}
 			return
@@ -162,6 +189,21 @@ func (s *pendingSeriesSet) Err() error {
 }
 
 func (s *pendingSeriesSet) Warnings() annotations.Annotations { return nil }
+
+// substitute returns the substitute a matcher names, if any.
+func (c *CLokiQuerier) substitute(matchers []*labels.Matcher) *promql_parser.Substitute {
+	if c.expr == nil {
+		return nil
+	}
+	for _, m := range matchers {
+		if m.Name == prommodel.MetricNameLabel && m.Type == labels.MatchEqual {
+			if sub, ok := c.expr.Substitutes[m.Value]; ok {
+				return sub
+			}
+		}
+	}
+	return nil
+}
 
 // selectRaw reads the selected series from the series index and hands the engine their samples
 // in the hinted interval [Start, End].
@@ -193,6 +235,124 @@ func (c *CLokiQuerier) selectRaw(ctx context.Context, hints *storage.SelectHints
 		}
 	}
 	return series, rows.Err()
+}
+
+// selectSubstitute evaluates a substitute's pushdown at the query's own timestamps and names
+// each of its series from one label row per fingerprint. The points and labels are read
+// concurrently with one predicate and window; a series indexed between the two reads gets its
+// labels from one more labels read.
+func (c *CLokiQuerier) selectSubstitute(ctx context.Context, sub *promql_parser.Substitute) ([]*model.SeriesV2, error) {
+	pushdown := sub.Pushdown
+	pushdown.Cluster = c.cluster()
+	pushdown.Series = c.seriesSource(ctx)
+	labelsSQL := metricread.PushdownLabelsSQL(pushdown)
+	var (
+		series []*model.SeriesV2
+		lbls   seriesLabels
+	)
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		var err error
+		series, err = c.readPoints(gctx, metricread.PushdownSQL(pushdown))
+		if err == nil && len(series) == 0 {
+			// Cancels the labels read; the query returns no series.
+			return errNoPoints
+		}
+		return err
+	})
+	g.Go(func() error {
+		var err error
+		lbls, err = c.readSeries(gctx, labelsSQL)
+		return err
+	})
+	if err := g.Wait(); err != nil {
+		if errors.Is(err, errNoPoints) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if slices.ContainsFunc(series, func(s *model.SeriesV2) bool { _, ok := lbls[s.Fp]; return !ok }) {
+		var err error
+		if lbls, err = c.readSeries(ctx, labelsSQL); err != nil {
+			return nil, err
+		}
+	}
+	for _, s := range series {
+		if _, ok := lbls[s.Fp]; !ok {
+			return nil, fmt.Errorf("pushdown series %d has no labels", s.Fp)
+		}
+		s.LabelsGetter = lbls
+	}
+	series, err := mergeSameLabelSets(series)
+	if err != nil {
+		return nil, err
+	}
+	grid := sub.Pushdown.Grid
+	for _, s := range series {
+		s.Samples = appendStaleMarker(s.Samples, grid.StepMs, grid.EndMs)
+	}
+	return series, nil
+}
+
+// errNoPoints ends a substitute's labels read when the pushdown returns no points.
+var errNoPoints = errors.New("no points")
+
+// readPoints returns the series of the (fingerprint, t_ms, value) rows of query, unnamed.
+func (c *CLokiQuerier) readPoints(ctx context.Context, query string) ([]*model.SeriesV2, error) {
+	rows, err := c.query(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var (
+		series []*model.SeriesV2
+		fp     uint64
+		tMs    int64
+		val    float64
+	)
+	for rows.Next() {
+		if err := rows.Scan(&fp, &tMs, &val); err != nil {
+			return nil, err
+		}
+		series = appendSample(series, nil, fp, tMs, val)
+	}
+	return series, rows.Err()
+}
+
+// errSameLabelset is the engine's error for a function result holding two series with one
+// label set at one timestamp.
+var errSameLabelset = errors.New("vector cannot contain metrics with the same labelset")
+
+// mergeSameLabelSets merges series sharing a label set into the first of them; it fails when
+// two of them have a point at one timestamp.
+func mergeSameLabelSets(series []*model.SeriesV2) ([]*model.SeriesV2, error) {
+	groups := make(map[string][]*model.SeriesV2, len(series))
+	var out []*model.SeriesV2
+	for _, s := range series {
+		key := labels.New(s.LabelsGetter.Get(s.Fp)...).String()
+		if _, ok := groups[key]; !ok {
+			out = append(out, s)
+		}
+		groups[key] = append(groups[key], s)
+	}
+	for _, first := range out {
+		group := groups[labels.New(first.LabelsGetter.Get(first.Fp)...).String()]
+		if len(group) == 1 {
+			continue
+		}
+		var samples []model.Sample
+		for _, s := range group {
+			samples = append(samples, s.Samples...)
+		}
+		slices.SortFunc(samples, func(a, b model.Sample) int { return cmp.Compare(a.TimestampMs, b.TimestampMs) })
+		for i := 1; i < len(samples); i++ {
+			if samples[i].TimestampMs == samples[i-1].TimestampMs {
+				return nil, errSameLabelset
+			}
+		}
+		first.Samples = samples
+	}
+	return out, nil
 }
 
 // readSeries returns the label set of every fingerprint the (fingerprint, labels) query selects.
