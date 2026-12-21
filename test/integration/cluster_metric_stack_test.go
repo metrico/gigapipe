@@ -194,6 +194,37 @@ func pointAt(s series, ts int64) string {
 	return "absent"
 }
 
+func TestClusterTierAlignedReadReproducesTheProbe(t *testing.T) {
+	clusterName(t)
+	waitReady(t)
+	name := fmt.Sprintf("it_cluster_tier_%d", time.Now().UnixNano())
+	t0 := time.Now().Add(-3 * time.Hour).Truncate(time.Hour).UnixMilli()
+	end := t0 + 600000
+	remoteWrite(t, &prompb.TimeSeries{Labels: []*prompb.Label{{Name: "__name__", Value: name}, {Name: "job", Value: "probe"}},
+		Samples: probeSamples(t0)})
+	eventually(t, fmt.Sprintf("SELECT sum(count) FROM metrics_5m_dist WHERE fingerprint IN "+
+		"(SELECT fingerprint FROM metric_series WHERE name = '%s')", name), "33")
+	for _, tc := range []struct {
+		query, tag string
+		ts         int64
+		want       string
+	}{
+		{"rate(%s[5m])", "r5a", t0 + 300000, "0.06666667"},
+		{"rate(%s[5m])", "r5b", end, "0.04561404"},
+		{"increase(%s[10m])", "inc10", end, "33.84615"},
+		{"%s", "x", end, "12"},
+	} {
+		tag := fmt.Sprintf("cluster_tier_%s_%d", tc.tag, t0)
+		query := fmt.Sprintf(tc.query, fmt.Sprintf(`%s{job!="%s"}`, name, tag))
+		if v := pointAt(rangeFrom(t, baseURL(), query, t0, end, 300000, 0), tc.ts); v != tc.want {
+			t.Errorf("%s at +%ds = %s, want %s", tc.query, (tc.ts-t0)/1000, v, tc.want)
+		}
+		if tables := tablesRead(t, tag); !strings.Contains(tables, "metrics_5m_dist") || strings.Contains(tables, "metric_samples") {
+			t.Errorf("%s read %q, want the 5m tier's distributed table", tc.query, tables)
+		}
+	}
+}
+
 func TestClusterLabelEndpointsAndMetadata(t *testing.T) {
 	clusterName(t)
 	waitReady(t)

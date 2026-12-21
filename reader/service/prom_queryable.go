@@ -20,6 +20,7 @@ import (
 	"github.com/metrico/qryn/v5/reader/promql/promql_parser"
 	"github.com/metrico/qryn/v5/reader/utils/cityhash102"
 	"github.com/metrico/qryn/v5/reader/utils/logger"
+	"github.com/metrico/qryn/v5/shared/metricretention"
 	"github.com/prometheus/prometheus/model/labels"
 	"github.com/prometheus/prometheus/storage"
 	"github.com/prometheus/prometheus/util/annotations"
@@ -76,6 +77,14 @@ type CLokiQueriable struct {
 	Ctx   context.Context
 	Stats *StatsStore
 	Expr  *promql_parser.Expr
+	// Tiers routes each query to one tier; without it every read is raw.
+	Tiers *TierRouting
+}
+
+// TierRouting holds what tier selection reads besides the query: the metric retention
+// settings, whose lifetimes it resolves for the database a query runs against.
+type TierRouting struct {
+	Settings metricretention.Settings
 }
 
 func (c *CLokiQueriable) Querier(mint, maxt int64) (storage.Querier, error) {
@@ -83,9 +92,14 @@ func (c *CLokiQueriable) Querier(mint, maxt int64) (storage.Querier, error) {
 	if err != nil {
 		return nil, err
 	}
+	tier, err := c.tier(db)
+	if err != nil {
+		return nil, err
+	}
 	res := &CLokiQuerier{
 		db:   db,
 		expr: c.Expr,
+		tier: tier,
 	}
 	if p := plugins.GetMetricLabelsGetterPlugin(); p != nil {
 		res.labelsPlugin = *p
@@ -93,17 +107,36 @@ func (c *CLokiQueriable) Querier(mint, maxt int64) (storage.Querier, error) {
 	return res, nil
 }
 
+// tier is the one tier the query is served from. A query that was not transpiled reads raw
+// unless a tier is forced.
+func (c *CLokiQueriable) tier(db *model.DataDatabasesMap) (metricread.Tier, error) {
+	if c.Tiers == nil {
+		return metricread.RawTier, nil
+	}
+	forced := c.Tiers.Settings.ReadTier
+	if c.Expr == nil {
+		if t, ok := metricread.TierNamed(forced); ok {
+			return t, nil
+		}
+		return metricread.RawTier, nil
+	}
+	lifetimes := c.Tiers.Settings.Tiers(db.Config.TTLDays, nil)
+	return metricread.SelectTier(c.Expr.Read, lifetimes, time.Now(), forced), nil
+}
+
 func (c *CLokiQueriable) SetOidAndDB(ctx context.Context, expr *promql_parser.Expr) *CLokiQueriable {
 	return &CLokiQueriable{
 		ServiceData: c.ServiceData,
 		Ctx:         ctx,
 		Expr:        expr,
+		Tiers:       c.Tiers,
 	}
 }
 
 type CLokiQuerier struct {
 	db   *model.DataDatabasesMap
 	expr *promql_parser.Expr
+	tier metricread.Tier
 	// labelsPlugin, when set, selects the series labels in place of the series index.
 	labelsPlugin plugins.MetricLabelsGetterPlugin
 
@@ -206,7 +239,8 @@ func (c *CLokiQuerier) substitute(matchers []*labels.Matcher) *promql_parser.Sub
 }
 
 // selectRaw reads the selected series from the series index and hands the engine their samples
-// in the hinted interval [Start, End].
+// in the hinted interval [Start, End]: raw samples, or from a tier each bucket's last sample
+// and the stale marker that follows it.
 func (c *CLokiQuerier) selectRaw(ctx context.Context, hints *storage.SelectHints, matchers []*labels.Matcher) ([]*model.SeriesV2, error) {
 	window := metricread.Window{FromMs: hints.Start - 1, ToMs: hints.End, Cluster: c.cluster(),
 		Series: c.seriesSource(ctx)}
@@ -215,6 +249,9 @@ func (c *CLokiQuerier) selectRaw(ctx context.Context, hints *storage.SelectHints
 		return nil, err
 	}
 	samples := metricread.RawSamplesSQL(window, matchers)
+	if c.tier.WidthMs > 0 {
+		samples = metricread.TierSamplesSQL(window, c.tier, matchers)
+	}
 	rows, err := c.query(ctx, samples)
 	if err != nil {
 		return nil, err
@@ -237,12 +274,13 @@ func (c *CLokiQuerier) selectRaw(ctx context.Context, hints *storage.SelectHints
 	return series, rows.Err()
 }
 
-// selectSubstitute evaluates a substitute's pushdown at the query's own timestamps and names
-// each of its series from one label row per fingerprint. The points and labels are read
-// concurrently with one predicate and window; a series indexed between the two reads gets its
-// labels from one more labels read.
+// selectSubstitute evaluates a substitute's pushdown at the query's own timestamps, from the
+// query's tier, and names each of its series from one label row per fingerprint. The points and
+// labels are read concurrently with one predicate and window; a series indexed between the two
+// reads gets its labels from one more labels read.
 func (c *CLokiQuerier) selectSubstitute(ctx context.Context, sub *promql_parser.Substitute) ([]*model.SeriesV2, error) {
 	pushdown := sub.Pushdown
+	pushdown.Tier = c.tier
 	pushdown.Cluster = c.cluster()
 	pushdown.Series = c.seriesSource(ctx)
 	labelsSQL := metricread.PushdownLabelsSQL(pushdown)

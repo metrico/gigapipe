@@ -11,6 +11,7 @@ import (
 	"github.com/metrico/qryn/v5/reader/promql/promql_transpiler"
 	"github.com/metrico/qryn/v5/reader/service"
 	"github.com/metrico/qryn/v5/reader/utils/logger"
+	"github.com/metrico/qryn/v5/shared/metricretention"
 	"github.com/prometheus/prometheus/promql"
 )
 
@@ -48,6 +49,7 @@ func RoutePrometheusQueryRange(app *http.ServeMux, dataSession model.IDBRegistry
 	eng := NewPromEngine(config.Cloki.Setting.SYSTEM_SETTINGS.MetricsMaxSamples)
 	svc := service.CLokiQueriable{
 		Session: dataSession,
+		Tiers:   tierRouting(),
 	}
 	ctrl := &controllerv1.PromQueryRangeController{
 		Controller: controllerv1.Controller{},
@@ -59,4 +61,9 @@ func RoutePrometheusQueryRange(app *http.ServeMux, dataSession model.IDBRegistry
 	app.HandleFunc("POST /api/v1/query_range", ctrl.QueryRange)
 	app.HandleFunc("GET /api/v1/query", ctrl.QueryInstant)
 	app.HandleFunc("POST /api/v1/query", ctrl.QueryInstant)
+}
+
+// tierRouting routes queries by the metric retention settings start-up configured.
+func tierRouting() *service.TierRouting {
+	return &service.TierRouting{Settings: metricretention.Configured()}
 }
