@@ -226,6 +226,15 @@ func captureWarnings(t *testing.T) *[]string {
 	return &warnings
 }
 
+func TestStartRejectsAnUnknownReadTier(t *testing.T) {
+	t.Setenv("GIGAPIPE_METRICS_READ_TIER", "15s")
+	cfg := clconfig.New(clconfig.CLOKI_READER, nil, "", "")
+	if err := portEnv(cfg); err == nil || !strings.Contains(err.Error(), "GIGAPIPE_METRICS_READ_TIER") {
+		t.Errorf("portEnv = %v, want a GIGAPIPE_METRICS_READ_TIER error", err)
+	}
+}
+
+// configWithDatabases returns a config file's settings holding one database per TTL.
 func configWithDatabases(t *testing.T, ttlDays ...int) *clconfig.ClokiConfig {
 	t.Helper()
 	prev := metricretention.Configured()
@@ -238,16 +247,17 @@ func configWithDatabases(t *testing.T, ttlDays ...int) *clconfig.ClokiConfig {
 	return cfg
 }
 
-func TestStartResolvesTheMetricTiersOfEachDatabase(t *testing.T) {
+func TestStartResolvesTheMetricTiersOfEachDatabaseAndTheForcedTier(t *testing.T) {
 	t.Setenv("GIGAPIPE_METRICS_1H_DAYS", "400")
 	t.Setenv("METRICS_15S_TTL_DAYS", "9")
+	t.Setenv("GIGAPIPE_METRICS_READ_TIER", "5m")
 	cfg := configWithDatabases(t, 3, 60)
 	if err := portEnv(cfg); err != nil {
 		t.Fatal(err)
 	}
 	s := metricretention.Configured()
-	if s.Rollup(3) != 9 {
-		t.Errorf("Rollup = %d, want 9", s.Rollup(3))
+	if s.ReadTier != "5m" || s.Rollup(3) != 9 {
+		t.Errorf("ReadTier = %q, Rollup = %d, want 5m and 9", s.ReadTier, s.Rollup(3))
 	}
 	for i, want := range []metricretention.Tiers{
 		{RawDays: 3, FiveMinuteDays: 30, HourDays: 400},
