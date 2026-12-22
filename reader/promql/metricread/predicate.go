@@ -41,9 +41,9 @@ func matcherPredicate(m *labels.Matcher) string {
 	case labels.MatchNotEqual:
 		return col + " != " + quote(m.Value)
 	case labels.MatchRegexp:
-		return "match(" + col + ", " + quote("^(?:"+m.Value+")$") + ")"
+		return "match(" + col + ", " + quote(anchorRegex(m.Value)) + ")"
 	case labels.MatchNotRegexp:
-		return "NOT match(" + col + ", " + quote("^(?:"+m.Value+")$") + ")"
+		return "NOT match(" + col + ", " + quote(anchorRegex(m.Value)) + ")"
 	default:
 		return col + " = " + quote(m.Value)
 	}
@@ -52,4 +52,10 @@ func matcherPredicate(m *labels.Matcher) string {
 func quote(s string) string {
 	str, _ := sql.NewStringVal(s).String(nil)
 	return str
+}
+
+// anchorRegex anchors a regex matcher so it must match the whole value, with .
+// matching newlines too, as Prometheus matches labels.
+func anchorRegex(re string) string {
+	return "^(?s:" + re + ")$"
 }
