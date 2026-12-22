@@ -164,7 +164,6 @@ func TestClusterPromQLReproducesTheProbe(t *testing.T) {
 		{"%s", false, t0 + 300000, "17"},
 		{"%s", false, t0 + 420000, "absent"},
 		{"%s", true, end, "12"},
-		// offset keeps the read from being pushed down: the engine reads raw samples
 		{"rate(%s[5m] offset 1m)", true, end + 60000, "0.04561404"},
 		{"%s offset 1m", true, end + 60000, "12"},
 	} {
@@ -178,6 +177,13 @@ func TestClusterPromQLReproducesTheProbe(t *testing.T) {
 		if v := pointAt(got, tc.ts); v != tc.want {
 			t.Errorf("%s at +%ds = %s, want %s", query, (tc.ts-t0)/1000, v, tc.want)
 		}
+	}
+	// On a cluster the engine evaluates every query over raw samples.
+	clickhouseQuery(t, "SYSTEM FLUSH LOGS")
+	if n := clickhouseQuery(t, fmt.Sprintf("SELECT count() FROM system.query_log WHERE type = 'QueryFinish' "+
+		"AND query LIKE '%%%s%%' AND query LIKE '%%ARRAY JOIN range(k_min%%' "+
+		"AND query NOT LIKE '%%system.query_log%%'", name)); n != "0" {
+		t.Errorf("%s queries ran as a pushdown on a cluster, want none", n)
 	}
 }
 

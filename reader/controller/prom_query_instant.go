@@ -38,7 +38,12 @@ func (q *PromQueryRangeController) QueryInstant(w http.ResponseWriter, r *http.R
 		return
 	}
 	at := req.Time.UnixMilli()
-	expr, err = promql_transpiler.TranspileExpressionV2(expr, metricread.Grid{StartMs: at, EndMs: at})
+	cluster, err := q.Storage.Cluster(ctx)
+	if err != nil {
+		PromError(500, err.Error(), w)
+		return
+	}
+	expr, err = promql_transpiler.TranspileExpressionV2(expr, metricread.Grid{StartMs: at, EndMs: at}, cluster)
 	if err != nil {
 		logger.Error("[PQRC005] " + err.Error())
 		PromError(500, err.Error(), w)
