@@ -3,7 +3,8 @@
 // Recording rules write back through the metric stack: a PromQL rate record and
 // a LogQL record are readable by /api/v1/query under their record names, and a
 // recorded series whose source stops gets a stale marker at the next evaluation.
-// The stack runs with the ruler enabled and a 1s rule poll interval.
+// The stack runs with the ruler enabled; the test holds for any rule poll
+// interval up to 30s, the default.
 
 package integration
 
@@ -84,13 +85,16 @@ func TestRecordingRulesWriteBackThroughTheMetricStack(t *testing.T) {
 	logRec := fmt.Sprintf("it_ruler_%d:lines", id)
 	job := fmt.Sprintf("it_ruler_%d", id)
 
-	// Instance a runs for ten minutes, b stops 20s from now.
+	// Instance a runs for ten minutes. b stops 75s from now, after the first
+	// evaluation of the rule even with the default 30s rule poll interval
+	// and a 15s evaluation interval, so b is recorded before it vanishes.
 	now := time.Now().UnixMilli() / 5000 * 5000
+	bStopsAt := now + 75000
 	remoteWrite(t,
 		&prompb.TimeSeries{Labels: []*prompb.Label{{Name: "__name__", Value: src}, {Name: "instance", Value: "a"}},
 			Samples: counter(now-120000, now+600000)},
 		&prompb.TimeSeries{Labels: []*prompb.Label{{Name: "__name__", Value: src}, {Name: "instance", Value: "b"}},
-			Samples: counter(now-120000, now+20000)})
+			Samples: counter(now-120000, bStopsAt)})
 	var lines [][]string
 	for i := range 5 {
 		lines = append(lines, []string{fmt.Sprint((now - 10000 + int64(i)*1000) * 1e6), fmt.Sprintf("line %d", i)})
@@ -133,8 +137,8 @@ func TestRecordingRulesWriteBackThroughTheMetricStack(t *testing.T) {
 	marker := pollQuery(t, recordedSamples(rec, "instance", "b",
 		"AND reinterpretAsUInt64(value) = 0x7ff0000000000002"), 120*time.Second)
 	mts, _ := firstRow(t, marker)
-	if mts <= now+20000 {
-		t.Errorf("stale marker at %d, want one after %d", mts, now+20000)
+	if mts <= bStopsAt {
+		t.Errorf("stale marker at %d, want one after %d", mts, bStopsAt)
 	}
 	pollQuery(t, recordedSamples(rec, "instance", "a",
 		fmt.Sprintf("AND timestamp > fromUnixTimestamp64Milli(%d)", mts)), 60*time.Second)
