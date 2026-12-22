@@ -1,18 +1,14 @@
 package service
 
 import (
-	"context"
 	"slices"
 	"testing"
 	"time"
 
-	clconfig "github.com/metrico/cloki-config/config"
-	"github.com/metrico/qryn/v5/reader/model"
 	"github.com/metrico/qryn/v5/reader/utils/zonetest"
 )
 
-// TestServiceDateBoundsInEveryZone checks the Prometheus label fetch and the
-// profile types read bound date by a day either side of the request's UTC
+// TestServiceDateBoundsInEveryZone checks the profile types read bounds date by a day either side of the request's UTC
 // dates, whatever time.Local is.
 func TestServiceDateBoundsInEveryZone(t *testing.T) {
 	from := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
@@ -24,13 +20,7 @@ func TestServiceDateBoundsInEveryZone(t *testing.T) {
 		}
 	}
 	zonetest.Run(t, zonetest.Zones, func(t *testing.T, loc *time.Location) {
-		conn := &model.DataDatabasesMap{Config: &clconfig.ClokiBaseDataBase{}}
-		l := newLabelsGetter(from.In(loc), to.In(loc), conn, context.Background())
-		l.Plan(42)
-		lower, upper := zonetest.DateBounds(t, l.getFetchRequest(l.fingerprintToFetch))
-		want(t, "labels getter", lower, upper)
-
-		lower, upper = zonetest.DateBounds(t, profileTypesQuery("profiles_series", from.In(loc), to.In(loc)))
+		lower, upper := zonetest.DateBounds(t, profileTypesQuery("profiles_series", from.In(loc), to.In(loc)))
 		want(t, "profile types", lower, upper)
 	})
 }

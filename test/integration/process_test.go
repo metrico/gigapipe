@@ -15,10 +15,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -192,29 +190,6 @@ func tryStartGigapipe(t *testing.T, env []string) (base string, output *syncBuff
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
-}
-
-// clickhouseQuery runs a query on the ClickHouse HTTP interface and returns
-// the body.
-func clickhouseQuery(t *testing.T, query string) string {
-	t.Helper()
-	return clickhouseQueryAt(t, envOr("CLICKHOUSE_HTTP_URL", "http://localhost:8123"), query)
-}
-
-// clickhouseQueryAt runs a query on the ClickHouse HTTP interface at endpoint
-// and returns the body.
-func clickhouseQueryAt(t *testing.T, endpoint, query string) string {
-	t.Helper()
-	resp, err := http.Post(endpoint+"/?"+url.Values{"query": {query}}.Encode(), "text/plain", nil)
-	if err != nil {
-		t.Fatalf("ClickHouse %s: %v", endpoint, err)
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("ClickHouse query %q: status %d, body %q", query, resp.StatusCode, body)
-	}
-	return string(body)
 }
 
 // freshDatabase returns the name of a database no other test uses, dropped

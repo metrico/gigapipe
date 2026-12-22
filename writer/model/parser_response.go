@@ -9,4 +9,12 @@ type ParserResponse struct {
 	SpansAttrsRequest helpers.SizeGetter
 	SpansRequest      helpers.SizeGetter
 	ProfileRequest    helpers.SizeGetter
+
+	MetricSamplesRequest   helpers.SizeGetter
+	MetricSeriesRequest    helpers.SizeGetter
+	MetricMetadataRequest  helpers.SizeGetter
+	MetricExemplarsRequest helpers.SizeGetter
+
+	// OnInserted, if set, runs once every insert of the request succeeded.
+	OnInserted func()
 }
