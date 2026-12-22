@@ -28,12 +28,15 @@ func (s *StreamSelectorPlanner) Process(ctx *shared.PlannerContext) (sql.ISelect
 	if len(matchers.globalMatchers) > 0 {
 		res = res.AndWhere(sql.And(matchers.globalMatchers...))
 	}
+	if len(matchers.kvMatchers) > clickhouse_planner.MaxBitSetClauses {
+		return nil, fmt.Errorf("at most %d label matchers are supported", clickhouse_planner.MaxBitSetClauses)
+	}
 	if len(matchers.kvMatchers) > 0 {
 		res = res.
 			AndWhere(sql.Or(matchers.kvMatchers...)).
 			AndHaving(sql.Eq(
 				clickhouse_planner.NewSqlBitSetAnd(matchers.kvMatchers),
-				sql.NewIntVal((1<<len(matchers.kvMatchers))-1)))
+				clickhouse_planner.NewBitMask(clickhouse_planner.AllBitsMask(len(matchers.kvMatchers)))))
 	}
 	return res, nil
 }
