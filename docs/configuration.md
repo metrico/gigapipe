@@ -115,6 +115,29 @@ Each value must be a positive whole number of days, and the 1h tier must live at
 
 The lifetimes, the `STORAGE_POLICY` and the move-to-disk rules of the retention policy are applied to the metric tables each time start-up initializes the database (every start in `all`, `writer` and `init_only` mode unless `OMIT_CREATE_TABLES` is set), as they are to the other tables.
 
+A PromQL query is served whole from one tier of the database it runs against. While its earliest read (the query start less its longest range, offset and the 5-minute lookback) lies inside the database's raw lifetime, it reads raw samples; past it, it reads `metrics_1h`. A `metrics_1h` read snaps each evaluation timestamp down to the hour and widens each range to whole buckets, so such a query lags by less than one bucket and `rate(x[1m])` reads as `rate(x[1h])`.
+
+A selector the engine reads from a tier gets a few samples per bucket at their own timestamps, chosen by the function around it:
+
+| Function | Samples per bucket |
+|---|---|
+| `rate`, `increase`, `resets` | first and last, with one synthetic reset between them per counter reset inside the bucket |
+| `max_over_time`, `min_over_time`, `last_over_time` | first, min, max and last |
+| `sum_over_time` | one sample holding the bucket's sum, at the last sample's timestamp |
+| other range functions | first and last |
+| no range function (an instant selector) | last |
+
+Over windows made of whole buckets, `increase`, `rate`, `resets` and `sum_over_time` of a regularly scraped non-negative counter, and `max_over_time`, `min_over_time` and `last_over_time`, answer as over raw samples, except as listed below. Other reads are approximate:
+
+- `count_over_time`, `avg_over_time`, `quantile_over_time`, `stddev_over_time`, `stdvar_over_time` and the other engine-evaluated functions see only the samples above, not every sample.
+- `irate` reads the bucket's first and last samples, since a tier keeps no second-to-last sample. `idelta` and `deriv` also see only those samples.
+- A window that cuts a bucket sees that bucket's chosen samples, not the raw samples inside the cut. This holds for every function, gauge functions included.
+- `rate` and `increase` extrapolate to the window's edges over far fewer samples than raw. Where a gap at a window edge exceeds 1.1 times the raw scrape interval (a series starting, ending or pausing), raw extrapolates less and the results differ. Within a bucket that had counter resets, the synthetic reset samples shorten the average sample spacing the engine extrapolates by, so rate and increase over it can differ from raw.
+- A counter reset next to a stale marker or NaN inside a bucket is not recorded, so `rate`, `increase` and `resets` miss it.
+- Synthetic resets need two free milliseconds each between the bucket's first and last samples; those that do not fit are dropped.
+
+- **`GIGAPIPE_METRICS_READ_TIER`** - Test knob for compliance runs, not for production: `raw` or `1h` makes every PromQL query read that table, a `1h` read snapping timestamps and widening ranges as above (default: unset, the rules above pick the table). Any other value fails start-up.
+
 ## Mode
 
 - **`MODE`** - Operating mode:

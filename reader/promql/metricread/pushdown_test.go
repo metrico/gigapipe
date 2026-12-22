@@ -183,11 +183,23 @@ func TestPushdownGroupsByTheFunctionsOutputLabels(t *testing.T) {
 	}
 }
 
+func TestPushdownLabelsSQLSelectsTheSeriesTheTierReads(t *testing.T) {
+	// increase[12m] at 12m steps from the 1h tier reads the series alive over its snapped window.
+	got := PushdownLabelsSQL(Pushdown{Grid: Grid{StartMs: 1767226320000, EndMs: 1767233520000, StepMs: 720000},
+		Func: "increase", RangeMs: 720000, Matchers: probeSelector(), Tier: Tier1h})
+	if !strings.Contains(got, "last_seen >= fromUnixTimestamp64Milli(1767220200000) "+
+		"AND first_seen <= fromUnixTimestamp64Milli(1767232800000) ") {
+		t.Errorf("labels not read over the tier's window: %s", got)
+	}
+}
+
 func TestPushdownSQLCarriesNoLabelsPerPoint(t *testing.T) {
 	agg := Aggregation{Op: "sum", Grouping: []string{"job"}}
 	for name, p := range map[string]Pushdown{
 		"raw":         {Grid: probeGrid, Func: "rate", RangeMs: 300000, Matchers: probeSelector()},
 		"raw instant": {Grid: probeGrid, RangeMs: 300000, Matchers: probeSelector()},
+		"tier":        {Grid: probeGrid, Func: "rate", RangeMs: 300000, Matchers: probeSelector(), Tier: Tier1h},
+		"stamped":     {Grid: Grid{StartMs: 1767225660000, EndMs: 1767226260000, StepMs: 60000}, Func: "rate", RangeMs: 300000, Matchers: probeSelector(), Tier: Tier1h},
 		"aggregated":  {Grid: probeGrid, Func: "rate", RangeMs: 300000, Matchers: probeSelector(), Aggregation: &agg},
 	} {
 		sql := PushdownSQL(p)
@@ -367,6 +379,18 @@ func TestEveryMetricColumnIsARowShapeColumn(t *testing.T) {
 		}
 		if !slices.Contains(columnName[:], c.Name) {
 			t.Errorf("row shape lacks column %s", c.Name)
+		}
+	}
+}
+
+func TestEveryTierColumnHasATierMerge(t *testing.T) {
+	for _, c := range metriccolumn.Columns {
+		if c.State == "" {
+			continue
+		}
+		i := slices.Index(mergeName[:], "b_"+c.Name)
+		if i < 0 || tierMerge[i] == "" {
+			t.Errorf("tier column %s has no tier merge", c.Name)
 		}
 	}
 }

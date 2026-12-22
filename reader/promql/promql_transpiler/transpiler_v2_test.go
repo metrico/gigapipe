@@ -159,3 +159,18 @@ func TestTranspilePushesNothingDownOnACluster(t *testing.T) {
 		}
 	}
 }
+
+func TestTranspileRecordsTheEarliestRead(t *testing.T) {
+	const minute = int64(60000)
+	for query, want := range map[string]int64{
+		"rate(x[5m]) / sum(increase(y[10m]))": grid.StartMs - 15*minute,
+		"x":                                   grid.StartMs - 5*minute,
+		"rate(x[5m] offset 1m)":               grid.StartMs - 11*minute,
+		"absent(x) or rate(y[1m])":            grid.StartMs - 6*minute,
+		"vector(1)":                           grid.StartMs - 5*minute,
+	} {
+		if got := transpile(t, query).EarliestMs; got != want {
+			t.Errorf("%s: earliest read = %d, want %d", query, got, want)
+		}
+	}
+}
