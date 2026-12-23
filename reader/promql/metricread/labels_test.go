@@ -90,7 +90,7 @@ func TestLabelValuesSQLExcludesAMissingLabelUnderORedSelectors(t *testing.T) {
 	want := "SELECT DISTINCT labels['path'] AS value FROM metric_series " +
 		"WHERE last_seen >= fromUnixTimestamp64Milli(1790811000000) " +
 		"AND first_seen <= fromUnixTimestamp64Milli(1790856000000) " +
-		"AND ((name = 'http_requests_total' AND labels['status'] != '500' AND match(labels['path'], '^(?:/v1/.*)$')) " +
+		"AND ((name = 'http_requests_total' AND labels['status'] != '500' AND match(labels['path'], '(?s)^(?:/v1/.*)$')) " +
 		"OR (name = 'up')) " +
 		"AND labels['path'] != '' " +
 		"ORDER BY value"
