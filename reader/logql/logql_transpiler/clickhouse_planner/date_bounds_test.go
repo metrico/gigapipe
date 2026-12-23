@@ -13,15 +13,17 @@ func TestStoredDateBoundsInEveryZone(t *testing.T) {
 		at       string
 		from, to string
 	}{
-		{"2026-03-10T00:10:00Z", "2026-03-09", "2026-03-11"},
-		{"2026-03-10T02:00:00Z", "2026-03-09", "2026-03-11"},
-		{"2026-03-10T12:00:00Z", "2026-03-09", "2026-03-11"},
-		{"2026-03-10T23:30:00Z", "2026-03-09", "2026-03-11"},
-		{"2026-01-01T00:00:00Z", "2025-12-31", "2026-01-02"},
+		{"2026-03-10T00:00:00Z", "2026-03-10", "2026-03-10"},
+		{"2026-03-10T00:10:00Z", "2026-03-10", "2026-03-10"},
+		{"2026-03-10T12:00:00Z", "2026-03-10", "2026-03-10"},
+		{"2026-03-10T23:59:59Z", "2026-03-10", "2026-03-10"},
+		{"2026-03-10T23:59:59.999999999Z", "2026-03-10", "2026-03-10"},
+		{"2026-01-01T00:00:00Z", "2026-01-01", "2026-01-01"},
+		{"2025-12-31T23:59:59Z", "2025-12-31", "2025-12-31"},
 	}
 	zonetest.Run(t, zonetest.Zones, func(t *testing.T, loc *time.Location) {
 		for _, c := range cases {
-			at, err := time.Parse(time.RFC3339, c.at)
+			at, err := time.Parse(time.RFC3339Nano, c.at)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -66,11 +68,11 @@ func TestLogQLDateBoundsInEveryZone(t *testing.T) {
 				t.Fatal(err)
 			}
 			lower, upper := zonetest.DateBounds(t, sel)
-			if len(lower) != p.lower || !zonetest.AllEqual(lower, "2026-03-09") {
-				t.Errorf("%s: lower bounds %v, want %d of 2026-03-09", p.name, lower, p.lower)
+			if len(lower) != p.lower || !zonetest.AllEqual(lower, "2026-03-10") {
+				t.Errorf("%s: lower bounds %v, want %d of 2026-03-10", p.name, lower, p.lower)
 			}
-			if len(upper) != p.upper || !zonetest.AllEqual(upper, "2026-03-12") {
-				t.Errorf("%s: upper bounds %v, want %d of 2026-03-12", p.name, upper, p.upper)
+			if len(upper) != p.upper || !zonetest.AllEqual(upper, "2026-03-11") {
+				t.Errorf("%s: upper bounds %v, want %d of 2026-03-11", p.name, upper, p.upper)
 			}
 		}
 	})
