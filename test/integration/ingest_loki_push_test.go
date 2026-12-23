@@ -141,12 +141,12 @@ func TestLokiPushConformance(t *testing.T) {
 		}
 	})
 
-	t.Run("label values over 100 characters are cut", func(t *testing.T) {
+	t.Run("label values over 100 characters are kept whole", func(t *testing.T) {
 		long := "https://shop.example.com/checkout/cart/items?session=" + strings.Repeat("0", 39) + "7&ref=newsletter-campaign-2026-11"
 		pushRaw(t, fmt.Sprintf(`{"streams":[{"stream":{%q:%q,"case":"long","url":%q},"values":[["%d","x"]]}]}`,
 			seed.RunLabel, run, long, start.UnixNano()))
 		series := waitForCase(t, run, "long", 1, 1)
-		if got, want := series[0].labelMap(t)["url"], long[:100]+"..."; got != want {
+		if got, want := series[0].labelMap(t)["url"], long; got != want {
 			t.Errorf("url label (sent %d characters) = %q, want %q", len(long), got, want)
 		}
 	})

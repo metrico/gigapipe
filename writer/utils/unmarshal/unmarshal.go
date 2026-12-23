@@ -253,9 +253,6 @@ var sanitizeRe = regexp.MustCompile("(^[^a-zA-Z_]|[^a-zA-Z0-9_])")
 func sanitizeLabels(lbls [][]string) [][]string {
 	for i := range lbls {
 		lbls[i][0] = sanitizeRe.ReplaceAllString(lbls[i][0], "_")
-		if len(lbls[i][1]) > 100 {
-			lbls[i][1] = lbls[i][1][:100] + "..."
-		}
 	}
 	return lbls
 }
