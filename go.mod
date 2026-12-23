@@ -118,3 +118,5 @@ require (
 	gopkg.in/ini.v1 v1.67.3 // indirect
 	gopkg.in/yaml.v2 v2.4.0 // indirect
 )
+
+replace github.com/metrico/cloki-config => github.com/44YHC/cloki-config v0.0.96-0.20261221131041-363571c5d311
