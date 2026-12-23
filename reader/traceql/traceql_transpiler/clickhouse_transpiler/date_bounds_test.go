@@ -11,15 +11,15 @@ import (
 )
 
 // TestAutocompleteDateBoundsInEveryZone pins the traces_kv date bounds of tag
-// and value autocomplete: a day either side of the UTC dates of from and to.
+// and value autocomplete: the UTC dates of from and to.
 func TestAutocompleteDateBoundsInEveryZone(t *testing.T) {
 	cases := []struct {
 		from, to             string
 		wantLower, wantUpper string
 	}{
-		{"2026-03-09T23:00:00Z", "2026-03-10T00:10:00Z", "2026-03-08", "2026-03-11"},
-		{"2026-03-10T01:00:00Z", "2026-03-10T12:00:00Z", "2026-03-09", "2026-03-11"},
-		{"2026-03-10T20:00:00Z", "2026-03-10T23:50:00Z", "2026-03-09", "2026-03-11"},
+		{"2026-03-09T23:00:00Z", "2026-03-10T00:10:00Z", "2026-03-09", "2026-03-10"},
+		{"2026-03-10T00:00:00Z", "2026-03-10T12:00:00Z", "2026-03-10", "2026-03-10"},
+		{"2026-03-10T20:00:00Z", "2026-03-10T23:59:59Z", "2026-03-10", "2026-03-10"},
 	}
 	planners := map[string]interface {
 		Process(*shared.PlannerContext) (sql.ISelect, error)

@@ -25,6 +25,6 @@ func TestSpanDate(t *testing.T) {
 	zone := time.FixedZone("reader", 8*3600)
 	from := time.Date(2026, 11, 6, 17, 0, 0, 0, time.UTC).In(zone)
 	lower, upper := SpanDate("date", from, from.Add(time.Minute))
-	require.Equal(t, "(date) >= ('2026-11-05')", render(t, lower))
-	require.Equal(t, "(date) <= ('2026-11-07')", render(t, upper))
+	require.Equal(t, "(date) >= ('2026-11-06')", render(t, lower))
+	require.Equal(t, "(date) <= ('2026-11-06')", render(t, upper))
 }
