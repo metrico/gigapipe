@@ -101,19 +101,6 @@ func (r tableRotation) statements(clusterName string, days []RotatePolicy) (stri
 	return rotateTTLStr, stmts
 }
 
-func rotateTables(db clickhouse.Conn, clusterName string, distributed bool, days []RotatePolicy, minTTL time.Duration,
-	insertTimeExpression string, dropTTLExpression, settingName string,
-	logger logger.ILogger, tables ...string) error {
-	return rotate(db, clusterName, distributed, days, tableRotation{
-		setting:        settingName,
-		minTTL:         minTTL,
-		insertTime:     insertTimeExpression,
-		dropTTL:        dropTTLExpression,
-		dropWholeParts: true,
-		tables:         tables,
-	}, logger)
-}
-
 func rotate(db clickhouse.Conn, clusterName string, distributed bool, days []RotatePolicy, r tableRotation,
 	logger logger.ILogger) error {
 	rotateTTLStr, stmts := r.statements(clusterName, days)
@@ -203,6 +190,34 @@ type RotatePolicy struct {
 	MoveTo string
 }
 
+// rotateJobs lists the TTL rotations in the order Rotate applies them.
+// Day-partitioned label tables keep one extra day past the longest retention of the samples they index.
+func rotateJobs(dropTTLDays, metrics15sTTLDays int, metrics15sExists bool, tiers metricretention.Tiers) []tableRotation {
+	const ts = "toDateTime(timestamp_ns / 1000000000)"
+	minTTL := time.Minute
+	dayTTL := time.Hour * 24
+	job := func(setting string, minTTL time.Duration, column string, dropDays int, tables ...string) tableRotation {
+		return tableRotation{setting: setting, minTTL: minTTL, insertTime: column,
+			dropTTL: fmt.Sprintf("%s + toIntervalDay(%d)", column, dropDays), dropWholeParts: true, tables: tables}
+	}
+	metricLabelDays := dropTTLDays
+	if metrics15sExists && metrics15sTTLDays > metricLabelDays {
+		metricLabelDays = metrics15sTTLDays
+	}
+	jobs := []tableRotation{
+		job("v3_samples_days", minTTL, ts, dropTTLDays, "samples_v3"),
+		job("v3_time_series_days", dayTTL, "date", metricLabelDays+1, "time_series", "time_series_gin"),
+		job("v1_traces_days", minTTL, ts, dropTTLDays, "tempo_traces"),
+		job("tempo_attrs_v1", dayTTL, "date", dropTTLDays+1, "tempo_traces_attrs_gin", "tempo_traces_kv"),
+		job("tempo_nested_set_v1", dayTTL, "date", dropTTLDays, "tempo_traces_nested_set"),
+	}
+	if metrics15sExists {
+		jobs = append(jobs, job("metrics_15s", minTTL, ts, metrics15sTTLDays, "metrics_15s"))
+	}
+	jobs = append(jobs, metricRotations(tiers)...)
+	return append(jobs, job("patterns", minTTL, "toDateTime(timestamp_10m * 600)", dropTTLDays, "patterns"))
+}
+
 func Rotate(db clickhouse.Conn, clusterName string, distributed bool, days []RotatePolicy, dropTTLDays int,
 	metrics15sTTLDays int, tiers metricretention.Tiers, storagePolicy string, logger logger.ILogger) error {
 	//TODO: add pluggable extension
@@ -238,94 +253,11 @@ func Rotate(db clickhouse.Conn, clusterName string, distributed bool, days []Rot
 		}
 	}
 
-	logDefaultTTLString := func(column string) string {
-		return fmt.Sprintf(
-			"%s + toIntervalDay(%d)",
-			column, dropTTLDays)
-	}
-
-	tracesDefaultTTLString := func(column string) string {
-		return fmt.Sprintf(
-			"%s + toIntervalDay(%d)",
-			column, dropTTLDays)
-	}
-
-	minTTL := time.Minute
-	dayTTL := time.Hour * 24
-
-	err = rotateTables(
-		db,
-		clusterName,
-		distributed,
-		days,
-		minTTL,
-		"toDateTime(timestamp_ns / 1000000000)",
-		logDefaultTTLString("toDateTime(timestamp_ns / 1000000000)"),
-		"v3_samples_days", logger, "samples_v3")
-	if err != nil {
-		return err
-	}
-	err = rotateTables(db, clusterName, distributed, days,
-		dayTTL,
-		"date",
-		logDefaultTTLString("date"), "v3_time_series_days", logger,
-		"time_series", "time_series_gin")
-	if err != nil {
-		return err
-	}
-	err = rotateTables(db, clusterName, distributed, days,
-		minTTL,
-		"toDateTime(timestamp_ns / 1000000000)",
-		tracesDefaultTTLString("toDateTime(timestamp_ns / 1000000000)"),
-		"v1_traces_days",
-		logger, "tempo_traces")
-	if err != nil {
-		return err
-	}
-	err = rotateTables(db, clusterName, distributed, days,
-		dayTTL,
-		"date",
-		tracesDefaultTTLString("date"), "tempo_attrs_v1",
-		logger, "tempo_traces_attrs_gin", "tempo_traces_kv")
-	if err != nil {
-		return err
-	}
-	err = rotateTables(db, clusterName, distributed, days,
-		dayTTL,
-		"date",
-		tracesDefaultTTLString("date"), "tempo_nested_set_v1",
-		logger, "tempo_traces_nested_set")
-	if err != nil {
-		return err
-	}
-	if metrics15sExists {
-		err = rotateTables(db, clusterName, distributed, days,
-			minTTL,
-			"toDateTime(timestamp_ns / 1000000000)",
-			fmt.Sprintf("toDateTime(timestamp_ns / 1000000000) + toIntervalDay(%d)", metrics15sTTLDays),
-			"metrics_15s",
-			logger, "metrics_15s")
-		if err != nil {
-			return err
-		}
-	}
-
-	for _, r := range metricRotations(tiers) {
+	for _, r := range rotateJobs(dropTTLDays, metrics15sTTLDays, metrics15sExists, tiers) {
 		err = rotate(db, clusterName, distributed, days, r, logger)
 		if err != nil {
 			return err
 		}
 	}
-
-	err = rotateTables(db, clusterName, distributed, days,
-		minTTL,
-		"toDateTime(timestamp_10m * 600)",
-		logDefaultTTLString("toDateTime(timestamp_10m * 600)"),
-		"patterns",
-		logger, "patterns")
-	if err != nil {
-		return err
-	}
-
 	return nil
 }
