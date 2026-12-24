@@ -12,7 +12,7 @@ import (
 )
 
 // TestProfileDateBoundsInEveryZone checks every profiles_series read is bounded
-// by a day either side of the UTC dates of the request, whatever time.Local is.
+// by the UTC dates of the request, whatever time.Local is.
 func TestProfileDateBoundsInEveryZone(t *testing.T) {
 	from := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
 	to := time.Date(2026, 3, 11, 0, 10, 0, 0, time.UTC)
@@ -47,8 +47,8 @@ func TestProfileDateBoundsInEveryZone(t *testing.T) {
 			}
 			lower, upper := zonetest.DateBounds(t, sel)
 			sameCount := len(lower) > 0 && len(upper) == len(lower)
-			if !sameCount || !zonetest.AllEqual(lower, "2026-03-09") || !zonetest.AllEqual(upper, "2026-03-12") {
-				t.Errorf("%s: bounds %v and %v, want the same nonzero count of 2026-03-09 and 2026-03-12", name, lower, upper)
+			if !sameCount || !zonetest.AllEqual(lower, "2026-03-10") || !zonetest.AllEqual(upper, "2026-03-11") {
+				t.Errorf("%s: bounds %v and %v, want the same nonzero count of 2026-03-10 and 2026-03-11", name, lower, upper)
 			}
 		}
 	})

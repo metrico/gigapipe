@@ -30,8 +30,9 @@ func ConnectV2(dbObject *config.ClokiBaseDataBase, database bool) (clickhouse_v2
 		MaxIdleConns:    2,
 		ConnMaxLifetime: time.Hour,
 		Settings: map[string]any{
-			"allow_experimental_database_replicated": "1",
-			"materialize_ttl_after_modify":           "0",
+			"allow_experimental_database_replicated":               "1",
+			"allow_experimental_alter_materialized_view_structure": "1",
+			"materialize_ttl_after_modify":                         "0",
 		},
 	}
 	if dbObject.Secure {

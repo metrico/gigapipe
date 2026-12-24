@@ -188,3 +188,14 @@ CREATE TABLE IF NOT EXISTS {{.DB}}.tempo_traces_nested_set_edges {{.OnCluster}} 
 ) Engine = MergeTree
 ORDER BY (pass, trace_id, span_id)
 TTL inserted_at + INTERVAL 1 HOUR {{.CREATE_SETTINGS}};
+
+ALTER TABLE {{.DB}}.traces_input_tags_mv {{.OnCluster}} MODIFY QUERY
+SELECT  oid,
+    toDate(toDateTime(intDiv(timestamp_ns, 1000000000), 'UTC')) as date,
+    tags.1 as key,
+    tags.2 as val,
+    unhex(trace_id)::FixedString(16) as trace_id,
+    unhex(span_id)::FixedString(8) as span_id,
+    timestamp_ns,
+    duration_ns as duration
+FROM traces_input ARRAY JOIN tags;

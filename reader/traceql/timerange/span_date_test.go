@@ -7,21 +7,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The bounds depend on the instants only, a day either side of their UTC dates.
+// The bounds depend on the instants only, the UTC dates of from and to.
 func TestSpanDateInEveryZone(t *testing.T) {
 	cases := []struct {
 		name         string
 		from, to     time.Time
 		lower, upper string
 	}{
-		{"late in the UTC day", time.Date(2026, 11, 6, 23, 30, 0, 0, time.UTC), time.Date(2026, 11, 6, 23, 40, 0, 0, time.UTC),
-			"(date) >= ('2026-11-05')", "(date) <= ('2026-11-07')"},
-		{"early in the UTC day", time.Date(2026, 11, 6, 0, 30, 0, 0, time.UTC), time.Date(2026, 11, 6, 0, 40, 0, 0, time.UTC),
-			"(date) >= ('2026-11-05')", "(date) <= ('2026-11-07')"},
+		{"late in the UTC day", time.Date(2026, 11, 6, 23, 59, 59, 0, time.UTC), time.Date(2026, 11, 6, 23, 59, 59, 999999999, time.UTC),
+			"(date) >= ('2026-11-06')", "(date) <= ('2026-11-06')"},
+		{"at UTC midnight", time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC), time.Date(2026, 11, 7, 0, 0, 0, 0, time.UTC),
+			"(date) >= ('2026-11-06')", "(date) <= ('2026-11-07')"},
 		{"across a UTC midnight", time.Date(2026, 11, 6, 23, 59, 0, 0, time.UTC), time.Date(2026, 11, 7, 0, 1, 0, 0, time.UTC),
-			"(date) >= ('2026-11-05')", "(date) <= ('2026-11-08')"},
+			"(date) >= ('2026-11-06')", "(date) <= ('2026-11-07')"},
 		{"at the epoch", time.Unix(0, 0), time.Unix(60, 0),
-			"(date) >= ('1969-12-31')", "(date) <= ('1970-01-02')"},
+			"(date) >= ('1970-01-01')", "(date) <= ('1970-01-01')"},
 	}
 	for _, c := range cases {
 		for _, hours := range []int{0, 9, -8, 14, -12} {

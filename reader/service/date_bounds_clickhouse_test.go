@@ -72,7 +72,7 @@ func openDateBoundsDB(t *testing.T) *model.DataDatabasesMap {
 }
 
 // Stored dates around the request (2026-03-10 12:00, 2026-03-11 02:00] UTC:
-// 03-09 to 03-12 lie within the bounds, 03-08 and 03-13 a day beyond them.
+// 03-10 and 03-11 lie within the bounds, 03-09 and 03-12 a day beyond them.
 var dateBoundsSeed = []string{
 	`CREATE TABLE time_series (date Date, fingerprint UInt64, labels String, name String, type UInt8)
 		ENGINE = ReplacingMergeTree ORDER BY (fingerprint, type)`,
@@ -85,19 +85,17 @@ var dateBoundsSeed = []string{
 		fingerprint UInt64, tags Array(Tuple(String, String)))
 		ENGINE = ReplacingMergeTree ORDER BY (date, type_id, fingerprint)`,
 	`INSERT INTO time_series VALUES
-		('2026-03-09', 1, '{"job":"a","pod":"behind","k_behind":"1"}', '', 0),
-		('2026-03-11', 2, '{"job":"a","pod":"next","k_next":"1"}', '', 0),
-		('2026-03-08', 3, '{"job":"a","pod":"before","k_before":"1"}', '', 0),
-		('2026-03-13', 4, '{"job":"a","pod":"after","k_after":"1"}', '', 0),
-		('2026-03-12', 5, '{"job":"a","pod":"ahead","k_ahead":"1"}', '', 0)`,
+		('2026-03-10', 1, '{"job":"a","pod":"first","k_first":"1"}', '', 0),
+		('2026-03-11', 2, '{"job":"a","pod":"last","k_last":"1"}', '', 0),
+		('2026-03-09', 3, '{"job":"a","pod":"before","k_before":"1"}', '', 0),
+		('2026-03-12', 4, '{"job":"a","pod":"after","k_after":"1"}', '', 0)`,
 	`INSERT INTO time_series_gin SELECT date, kv.1, kv.2, fingerprint, type FROM time_series
 		ARRAY JOIN JSONExtractKeysAndValues(labels, 'String') AS kv`,
 	`INSERT INTO profiles_series VALUES
-		('2026-03-09', 'behind:cpu:nanoseconds', [('cpu', 'nanoseconds')], 's', 1, []),
-		('2026-03-11', 'next:cpu:nanoseconds', [('cpu', 'nanoseconds')], 's', 2, []),
-		('2026-03-08', 'before:cpu:nanoseconds', [('cpu', 'nanoseconds')], 's', 3, []),
-		('2026-03-13', 'after:cpu:nanoseconds', [('cpu', 'nanoseconds')], 's', 4, []),
-		('2026-03-12', 'ahead:cpu:nanoseconds', [('cpu', 'nanoseconds')], 's', 5, [])`,
+		('2026-03-10', 'first:cpu:nanoseconds', [('cpu', 'nanoseconds')], 's', 1, []),
+		('2026-03-11', 'last:cpu:nanoseconds', [('cpu', 'nanoseconds')], 's', 2, []),
+		('2026-03-09', 'before:cpu:nanoseconds', [('cpu', 'nanoseconds')], 's', 3, []),
+		('2026-03-12', 'after:cpu:nanoseconds', [('cpu', 'nanoseconds')], 's', 4, [])`,
 }
 
 // collect returns the sorted data entries of a label service response,
@@ -132,8 +130,8 @@ func collect(t *testing.T, ch chan string, err error) []string {
 }
 
 // TestReadsDoNotDependOnTheReaderZone runs the reads in several reader zones
-// against fixed instants: each finds the rows stored a day either side of the
-// request's UTC dates, and none of those further out.
+// against fixed instants: each finds the rows stored on the request's UTC
+// dates, and none of those a day beyond.
 func TestReadsDoNotDependOnTheReaderZone(t *testing.T) {
 	conn := openDateBoundsDB(t)
 	ctx := context.Background()
@@ -161,13 +159,13 @@ func TestReadsDoNotDependOnTheReaderZone(t *testing.T) {
 		}
 
 		ch, err := labelsSvc.Labels(ctx, fromMs, toMs, 1)
-		check("label names", collect(t, ch, err), []string{"job", "k_ahead", "k_behind", "k_next", "pod"})
+		check("label names", collect(t, ch, err), []string{"job", "k_first", "k_last", "pod"})
 		ch, err = labelsSvc.Values(ctx, "pod", nil, fromMs, toMs, 1)
-		check("pod values", collect(t, ch, err), []string{"ahead", "behind", "next"})
+		check("pod values", collect(t, ch, err), []string{"first", "last"})
 		ch, err = labelsSvc.Values(ctx, "pod", []string{`{job="a"}`}, fromMs, toMs, 1)
-		check("pod values of {job=a}", collect(t, ch, err), []string{"ahead", "behind", "next"})
+		check("pod values of {job=a}", collect(t, ch, err), []string{"first", "last"})
 		ch, err = labelsSvc.Series(ctx, []string{`{job="a"}`}, fromMs, toMs, 1)
-		check("series of {job=a}", collect(t, ch, err), []string{"ahead", "behind", "next"})
+		check("series of {job=a}", collect(t, ch, err), []string{"first", "last"})
 
 		types, err := profSvc.ProfileTypes(ctx, time.UnixMilli(fromMs), time.UnixMilli(toMs))
 		if err != nil {
@@ -178,7 +176,7 @@ func TestReadsDoNotDependOnTheReaderZone(t *testing.T) {
 			names = append(names, tp.Name)
 		}
 		slices.Sort(names)
-		check("profile types", names, []string{"ahead", "behind", "next"})
+		check("profile types", names, []string{"first", "last"})
 
 	})
 }
