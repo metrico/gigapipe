@@ -36,9 +36,9 @@ const (
 )
 
 // pinnedMetricFingerprint is the fingerprint gigapipe gives the series
-// m8_pinned{app="checkout", case="pinned-fingerprint", pod="p1"}, measured
-// with the default fingerprint function (CityHash) on 2026-11-20.
-const pinnedMetricFingerprint = "16029035836432057331"
+// m8_pinned{app="checkout", case="pinned-fingerprint", pod="p1"} with the
+// default fingerprint function (CityHash) and the metric name prefix.
+const pinnedMetricFingerprint = "4612410781047849971"
 
 // remoteWritePaths are the URLs gigapipe accepts remote-write on
 // (writer/router/prom.go).

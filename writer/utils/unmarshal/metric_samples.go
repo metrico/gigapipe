@@ -5,6 +5,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/metrico/qryn/v5/shared/metricfp"
 	"github.com/metrico/qryn/v5/writer/model"
 	"github.com/metrico/qryn/v5/writer/utils/metadata"
 	"github.com/metrico/qryn/v5/writer/utils/metriccache"
@@ -180,8 +181,8 @@ func (p *parserDoer) onMetricSamples(labels [][]string, timestampsMs []int64, va
 	meta := metadata.ExtractMetadataFromLabels(labels)
 	filtered, _ := stripSpecialLabels(labels, 0, true)
 	p.discoverServiceName(&filtered)
-	fp := fingerprintLabels(filtered)
 	name := labelValue(filtered, "__name__")
+	fp := metricfp.Prefix(name, fingerprintLabels(filtered))
 
 	if !meta.IsZero() {
 		b.addMetadata(name, meta)
