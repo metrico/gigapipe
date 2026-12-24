@@ -3,10 +3,12 @@ package tempo
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"time"
 
 	"github.com/metrico/qryn/v5/reader/traceql/timerange"
 	"github.com/metrico/qryn/v5/reader/utils/dbVersion"
+	"github.com/metrico/qryn/v5/reader/utils/regexmatch"
 	sql "github.com/metrico/qryn/v5/reader/utils/sql_select"
 	"github.com/metrico/qryn/v5/shared/distconfig"
 )
@@ -58,7 +60,7 @@ func (s *SQLIndexQuery) String(ctx *sql.Ctx, options ...int) (string, error) {
 			From(sql.NewRawObject(tableName)).
 			AndWhere(
 				sql.Eq(sql.NewRawObject("key"), sql.NewStringVal(k)),
-				cond(sql.NewStringVal(v)),
+				cond(v),
 			)
 		if s.Limit > 0 && s.Ver.IsVersionSupported("tempo_v2", s.FromNS, s.ToNS) {
 			sqlTagRequests[i].Select(
@@ -124,29 +126,30 @@ func getSubSelect(sel sql.SQLObject) sql.SQLObject {
 	})
 }
 
-var opRegistry = map[string]func(val sql.SQLObject) sql.SQLCondition{
-	"=": func(val sql.SQLObject) sql.SQLCondition {
-		return sql.Eq(sql.NewRawObject("val"), val)
+var opRegistry = map[string]func(val string) sql.SQLCondition{
+	"=": func(val string) sql.SQLCondition {
+		return sql.Eq(sql.NewRawObject("val"), sql.NewStringVal(val))
 	},
-	"!=": func(val sql.SQLObject) sql.SQLCondition {
-		return sql.Neq(sql.NewRawObject("val"), val)
+	"!=": func(val string) sql.SQLCondition {
+		return sql.Neq(sql.NewRawObject("val"), sql.NewStringVal(val))
 	},
-	"=~": func(val sql.SQLObject) sql.SQLCondition {
-		return sql.Eq(sql.NewCustomCol(func(ctx *sql.Ctx, options ...int) (string, error) {
-			strVal, err := val.String(ctx, options...)
-			if err != nil {
-				return "", err
-			}
-			return fmt.Sprintf("match(val, %s)", strVal), nil
-		}), sql.NewRawObject("1"))
+	"=~": func(val string) sql.SQLCondition {
+		return sql.Eq(matchVal(val), sql.NewRawObject("1"))
 	},
-	"!~": func(val sql.SQLObject) sql.SQLCondition {
-		return sql.Neq(sql.NewCustomCol(func(ctx *sql.Ctx, options ...int) (string, error) {
-			strVal, err := val.String(ctx, options...)
-			if err != nil {
-				return "", err
-			}
-			return fmt.Sprintf("match(val, %s)", strVal), nil
-		}), sql.NewRawObject("1"))
+	"!~": func(val string) sql.SQLCondition {
+		return sql.Neq(matchVal(val), sql.NewRawObject("1"))
 	},
+}
+
+func matchVal(re string) sql.SQLObject {
+	return sql.NewCustomCol(func(ctx *sql.Ctx, options ...int) (string, error) {
+		if _, err := regexp.Compile(re); err != nil {
+			return "", err
+		}
+		strVal, err := sql.NewStringVal(regexmatch.AnchorLabelRegex(re)).String(ctx, options...)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("match(val, %s)", strVal), nil
+	})
 }
