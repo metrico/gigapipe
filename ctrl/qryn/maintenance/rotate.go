@@ -134,14 +134,6 @@ func metricRotations(tiers metricretention.Tiers) []tableRotation {
 			tables:         []string{"metric_samples", "metric_exemplars"},
 		},
 		{
-			setting:        "metrics_5m_days",
-			minTTL:         time.Minute,
-			insertTime:     "toDateTime(bucket)",
-			dropTTL:        dropAfter("toDateTime(bucket)", tiers.FiveMinuteDays),
-			dropWholeParts: true,
-			tables:         []string{"metrics_5m"},
-		},
-		{
 			setting:    "metrics_1h_days",
 			minTTL:     time.Minute,
 			insertTime: "toDateTime(bucket)",
@@ -232,7 +224,7 @@ func Rotate(db clickhouse.Conn, clusterName string, distributed bool, days []Rot
 		return err
 	}
 	err = storagePolicyUpdate(db, clusterName, distributed, storagePolicy, "metric_storage_policy",
-		"metric_samples", "metric_exemplars", "metric_series", "metric_metadata", "metrics_5m", "metrics_1h",
+		"metric_samples", "metric_exemplars", "metric_series", "metric_metadata", "metrics_1h",
 		"metric_label_names")
 	if err != nil {
 		return err

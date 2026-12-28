@@ -1,81 +1,56 @@
-// Package metricretention reads the lifetimes of the metric retention tiers.
+// Package metricretention resolves the lifetimes of the metric retention tiers.
 package metricretention
 
 import (
 	"fmt"
 	"strconv"
-	"sync"
 )
 
 // Tiers holds the lifetime in days of each metric retention tier.
 type Tiers struct {
-	RawDays        int
-	FiveMinuteDays int
-	HourDays       int
+	RawDays  int
+	HourDays int
 }
 
-// Settings are the metric retention settings every database shares. A zero day count
-// leaves its lifetime at the default, which depends on the database's TTL.
-type Settings struct {
-	RawDays        int
-	FiveMinuteDays int
-	HourDays       int
-	// RollupDays is the lifetime of the metrics_15s log rollup.
-	RollupDays int
-}
+// Default lifetimes in days: raw, and the floor of the 1h default max(DefaultHourDays, raw).
+const (
+	DefaultRawDays  = 30
+	DefaultHourDays = 90
+)
 
-// defaultSamplesDays is the TTL of a database without ttl_days, SAMPLES_DAYS' default.
-const defaultSamplesDays = 7
-
-// FromEnv reads the settings through getenv. A value that is not a positive whole number
-// is reported through warn and left at its default.
-func FromEnv(getenv func(string) string, warn func(string)) Settings {
-	var s Settings
-	for _, d := range []struct {
-		name string
-		dst  *int
-	}{
-		{"GIGAPIPE_METRICS_RAW_DAYS", &s.RawDays},
-		{"GIGAPIPE_METRICS_5M_DAYS", &s.FiveMinuteDays},
-		{"GIGAPIPE_METRICS_1H_DAYS", &s.HourDays},
-		{"METRICS_15S_TTL_DAYS", &s.RollupDays},
-	} {
-		v := getenv(d.name)
-		if v == "" {
-			continue
-		}
-		n, err := strconv.Atoi(v)
-		if err != nil || n <= 0 {
-			report(warn, fmt.Sprintf("%s: invalid value %q, want a positive number of days; using the default",
-				d.name, v))
-			continue
-		}
-		*d.dst = n
-	}
-	return s
-}
-
-// Tiers resolves tier lifetimes for a database with TTL samplesDays: raw defaults to samplesDays,
-// an unset coarser tier to the longer of its default and the finer tier's lifetime.
-// A coarser tier set shorter than a finer one is reported through warn and takes the finer lifetime.
-func (s Settings) Tiers(samplesDays int, warn func(string)) Tiers {
-	if samplesDays <= 0 {
-		samplesDays = defaultSamplesDays
-	}
-	t := Tiers{RawDays: orDefault(s.RawDays, samplesDays)}
-	t.FiveMinuteDays = orDefault(s.FiveMinuteDays, max(30, t.RawDays))
-	if t.FiveMinuteDays < t.RawDays {
-		report(warn, fmt.Sprintf("GIGAPIPE_METRICS_5M_DAYS (%d) is shorter than the raw tier (%d); using %d",
-			t.FiveMinuteDays, t.RawDays, t.RawDays))
-		t.FiveMinuteDays = t.RawDays
-	}
-	t.HourDays = orDefault(s.HourDays, max(90, t.FiveMinuteDays))
-	if t.HourDays < t.FiveMinuteDays {
-		report(warn, fmt.Sprintf("GIGAPIPE_METRICS_1H_DAYS (%d) is shorter than GIGAPIPE_METRICS_5M_DAYS (%d); using %d",
-			t.HourDays, t.FiveMinuteDays, t.FiveMinuteDays))
-		t.HourDays = t.FiveMinuteDays
+// Resolve gives the tier lifetimes of a database from its metrics_raw_days and
+// metrics_1h_days; zero means unset and takes the default.
+// A 1h lifetime shorter than raw is reported through warn and takes raw's lifetime.
+func Resolve(rawDays, hourDays int, warn func(string)) Tiers {
+	t := Tiers{RawDays: orDefault(rawDays, DefaultRawDays)}
+	t.HourDays = orDefault(hourDays, max(DefaultHourDays, t.RawDays))
+	if t.HourDays < t.RawDays {
+		report(warn, fmt.Sprintf("metrics_1h_days (%d) is shorter than metrics_raw_days (%d); using %d",
+			t.HourDays, t.RawDays, t.RawDays))
+		t.HourDays = t.RawDays
 	}
 	return t
+}
+
+// EnvDays reads the environment variable name through getenv as a day count. An unset
+// value is 0; a value that is not a positive whole number is reported through warn and is 0.
+func EnvDays(getenv func(string) string, name string, warn func(string)) int {
+	v := getenv(name)
+	if v == "" {
+		return 0
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n <= 0 {
+		report(warn, fmt.Sprintf("%s: invalid value %q, want a positive number of days; using the default", name, v))
+		return 0
+	}
+	return n
+}
+
+// RollupDays is the metrics_15s lifetime of a database whose TTL is samplesDays:
+// METRICS_15S_TTL_DAYS read through getenv, else samplesDays. An invalid value is samplesDays.
+func RollupDays(getenv func(string) string, samplesDays int) int {
+	return orDefault(EnvDays(getenv, "METRICS_15S_TTL_DAYS", nil), samplesDays)
 }
 
 func report(warn func(string), msg string) {
@@ -84,33 +59,9 @@ func report(warn func(string), msg string) {
 	}
 }
 
-// Rollup is the metrics_15s lifetime of a database whose TTL is samplesDays.
-func (s Settings) Rollup(samplesDays int) int {
-	return orDefault(s.RollupDays, samplesDays)
-}
-
 func orDefault(days, def int) int {
 	if days == 0 {
 		return def
 	}
 	return days
-}
-
-var (
-	mtx        sync.RWMutex
-	configured Settings
-)
-
-// Configure sets the settings start-up read from the environment.
-func Configure(s Settings) {
-	mtx.Lock()
-	defer mtx.Unlock()
-	configured = s
-}
-
-// Configured returns the settings set by Configure; zero before it is called.
-func Configured() Settings {
-	mtx.RLock()
-	defer mtx.RUnlock()
-	return configured
 }

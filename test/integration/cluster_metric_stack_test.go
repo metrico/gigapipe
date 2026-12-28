@@ -120,7 +120,7 @@ func TestClusterKeepsEverythingOfASeriesOnOneShard(t *testing.T) {
 	if len(perShard) != 2 {
 		t.Errorf("every series is on one shard: %v", perShard)
 	}
-	for _, table := range []string{"metric_samples", "metrics_5m", "metrics_1h", "metric_exemplars"} {
+	for _, table := range []string{"metric_samples", "metrics_1h", "metric_exemplars"} {
 		got := holders(t, table, fps)
 		for _, fp := range fps {
 			if !slices.Equal(got[fp], series[fp]) {
@@ -134,7 +134,7 @@ func TestClusterPromQLReproducesTheProbe(t *testing.T) {
 	clusterName(t)
 	waitReady(t)
 	name := fmt.Sprintf("it_cluster_probe_%d", time.Now().UnixNano())
-	t0 := offFiveMinuteGrid()
+	t0 := offGridT0()
 	end := t0 + 600000
 	remoteWrite(t,
 		&prompb.TimeSeries{Labels: []*prompb.Label{{Name: "__name__", Value: name}, {Name: "job", Value: "probe"}},

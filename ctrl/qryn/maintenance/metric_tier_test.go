@@ -26,10 +26,10 @@ func TestTierViewsRenderAsPinned(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(scripts) != 12 {
-			t.Errorf("%s: metrics.sql renders %d statements, want 12", name, len(scripts))
+		if len(scripts) != 10 {
+			t.Errorf("%s: metrics.sql renders %d statements, want 10", name, len(scripts))
 		}
-		for _, mv := range []string{"metrics_5m_mv", "metrics_1h_mv"} {
+		for _, mv := range []string{"metrics_1h_mv"} {
 			if got, want := statement(t, scripts, mv), golden(t, mv+"."+name+".sql"); got != want {
 				t.Errorf("%s %s rendered:\n%s\nwant:\n%s", name, mv, got, want)
 			}
@@ -48,7 +48,7 @@ func TestTierAggregationRendersTheViewBody(t *testing.T) {
 }
 
 func TestTierAggregationReadsTheGivenInput(t *testing.T) {
-	widths := map[string]string{"metrics_5m": "INTERVAL 5 MINUTE", "metrics_1h": "INTERVAL 1 HOUR"}
+	widths := map[string]string{"metrics_1h": "INTERVAL 1 HOUR"}
 	input := "(SELECT fingerprint, timestamp, value, prev_timestamp, prev_value, 1 AS aggregate FROM cloki.metric_samples FINAL) AS src"
 	for _, tier := range metricTiers {
 		got := tierAggregation(tier, input)

@@ -15,7 +15,6 @@ type metricTier struct {
 }
 
 var metricTiers = []metricTier{
-	{Table: "metrics_5m", Width: "5 MINUTE"},
 	{Table: "metrics_1h", Width: "1 HOUR"},
 }
 

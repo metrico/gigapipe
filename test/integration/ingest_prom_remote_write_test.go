@@ -32,7 +32,7 @@ const (
 	metricSeriesTable  = "metric_series"      // one row per series, merged by fingerprint
 	metricSamplesTable = "metric_samples"     // one row per sample
 	metricLabelsTable  = "metric_label_names" // one row per label name, filled by a materialized view
-	metricsRollupTable = "metrics_5m"         // the 5-minute tier, filled by a materialized view
+	metricsRollupTable = "metrics_1h"         // the 1-hour tier, filled by a materialized view
 )
 
 // pinnedMetricFingerprint is the fingerprint gigapipe gives the series
@@ -157,7 +157,7 @@ func TestPromRemoteWriteConformance(t *testing.T) {
 
 // assertSeedMetricsStored checks every row the seed series of one run should
 // give: a series row per series, a sample per scrape, the label names, and
-// the 5-minute tier.
+// the 1-hour tier.
 func assertSeedMetricsStored(t *testing.T, run string, series []seed.MetricSeries) {
 	t.Helper()
 	total := 0

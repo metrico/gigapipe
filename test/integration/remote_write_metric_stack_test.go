@@ -76,8 +76,7 @@ func TestRemoteWriteLandsInTheMetricStack(t *testing.T) {
 	eventually(t, fmt.Sprintf("SELECT count(), countIf(reinterpretAsUInt64(value) = 0x7ff0000000000002) "+
 		"FROM metric_samples FINAL WHERE fingerprint IN %s", fp), "5\t1")
 	eventually(t, fmt.Sprintf("SELECT sum(count), sum(resets), sum(reset_drop), sum(changes) "+
-		"FROM metrics_5m WHERE fingerprint IN %s", fp), "4\t1\t3\t3")
-	eventually(t, fmt.Sprintf("SELECT sum(count), sum(resets) FROM metrics_1h WHERE fingerprint IN %s", fp), "4\t1")
+		"FROM metrics_1h WHERE fingerprint IN %s", fp), "4\t1\t3\t3")
 	eventually(t, fmt.Sprintf("SELECT type, help FROM metric_metadata FINAL WHERE name = '%s'", name),
 		"counter\tIntegration requests.")
 	eventually(t, fmt.Sprintf("SELECT trace_id, value FROM metric_exemplars FINAL WHERE fingerprint IN %s", fp),

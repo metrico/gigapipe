@@ -64,7 +64,6 @@ func TestRotateAppliesTheRetentionTiersToTheMetricTables(t *testing.T) {
 	for table, ttl := range map[string]string{
 		"metric_samples":     "toDateTime(timestamp) + toIntervalDay(3)",
 		"metric_exemplars":   "toDateTime(timestamp) + toIntervalDay(3)",
-		"metrics_5m":         "toDateTime(bucket) + toIntervalDay(14)",
 		"metrics_1h":         "toDateTime(bucket) + toIntervalDay(90)",
 		"metric_series":      "toDateTime(last_seen) + toIntervalDay(90)",
 		"metric_label_names": "toDateTime(last_seen) + toIntervalDay(90)",
@@ -85,7 +84,6 @@ func TestRotateSetsThePartSettingsOfTheMetricTables(t *testing.T) {
 	for table, settings := range map[string]string{
 		"metric_samples":     "ttl_only_drop_parts = 1, " + merge,
 		"metric_exemplars":   "ttl_only_drop_parts = 1, " + merge,
-		"metrics_5m":         "ttl_only_drop_parts = 1, " + merge,
 		"metrics_1h":         merge,
 		"metric_series":      merge,
 		"metric_label_names": merge,
@@ -99,10 +97,10 @@ func TestRotateSetsThePartSettingsOfTheMetricTables(t *testing.T) {
 
 func TestRotateAppliesTheMoveRulesToTheMetricTables(t *testing.T) {
 	execs := rotateOnce(t, []RotatePolicy{{TTL: 24 * time.Hour, MoveTo: "cold"}}, "")
-	want := "ALTER TABLE metrics_5m MODIFY TTL toDateTime(bucket) + toIntervalSecond(86400) TO DISK 'cold', " +
-		"toDateTime(bucket) + toIntervalDay(14)"
-	if stmts := altersOf(execs, "metrics_5m"); !slices.Contains(stmts, want) {
-		t.Errorf("metrics_5m: no %q in %q", want, stmts)
+	want := "ALTER TABLE metrics_1h MODIFY TTL toDateTime(bucket) + toIntervalSecond(86400) TO DISK 'cold', " +
+		"toDateTime(bucket) + toIntervalDay(90)"
+	if stmts := altersOf(execs, "metrics_1h"); !slices.Contains(stmts, want) {
+		t.Errorf("metrics_1h: no %q in %q", want, stmts)
 	}
 }
 

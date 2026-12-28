@@ -11,8 +11,6 @@ import (
 	clconfig "github.com/metrico/cloki-config"
 	"github.com/metrico/cloki-config/config"
 	"github.com/metrico/qryn/v5/nestedset"
-	"github.com/metrico/qryn/v5/shared/envalias"
-	"github.com/metrico/qryn/v5/shared/metricretention"
 	writergrpc "github.com/metrico/qryn/v5/writer/grpc"
 )
 
@@ -226,75 +224,68 @@ func captureWarnings(t *testing.T) *[]string {
 	return &warnings
 }
 
-func configWithDatabases(t *testing.T, ttlDays ...int) *clconfig.ClokiConfig {
+func configWithDatabases(t *testing.T, dbs ...config.ClokiBaseDataBase) *clconfig.ClokiConfig {
 	t.Helper()
-	prev := metricretention.Configured()
-	t.Cleanup(func() { metricretention.Configure(prev) })
 	cfg := clconfig.New(clconfig.CLOKI_READER, nil, "", "")
-	for i, d := range ttlDays {
-		cfg.Setting.DATABASE_DATA = append(cfg.Setting.DATABASE_DATA,
-			config.ClokiBaseDataBase{Name: fmt.Sprintf("db%d", i), TTLDays: d})
+	for i, db := range dbs {
+		db.Name = fmt.Sprintf("db%d", i)
+		cfg.Setting.DATABASE_DATA = append(cfg.Setting.DATABASE_DATA, db)
 	}
 	return cfg
 }
 
-func TestStartResolvesTheMetricTiersOfEachDatabase(t *testing.T) {
+func TestTheMetricLifetimeEnvVarsFillTheFirstDatabase(t *testing.T) {
+	t.Setenv("GIGAPIPE_METRICS_RAW_DAYS", "12")
 	t.Setenv("GIGAPIPE_METRICS_1H_DAYS", "400")
-	t.Setenv("METRICS_15S_TTL_DAYS", "9")
-	cfg := configWithDatabases(t, 3, 60)
-	if err := portEnv(cfg); err != nil {
-		t.Fatal(err)
-	}
-	s := metricretention.Configured()
-	if s.Rollup(3) != 9 {
-		t.Errorf("Rollup = %d, want 9", s.Rollup(3))
-	}
-	for i, want := range []metricretention.Tiers{
-		{RawDays: 3, FiveMinuteDays: 30, HourDays: 400},
-		{RawDays: 60, FiveMinuteDays: 60, HourDays: 400},
-	} {
-		if got := s.Tiers(cfg.Setting.DATABASE_DATA[i].TTLDays, nil); got != want {
-			t.Errorf("database %d: tiers = %+v, want %+v", i, got, want)
-		}
-	}
-}
-
-func TestStartConfiguresTheRawTierFromSamplesDaysAndTheGigapipeSettings(t *testing.T) {
-	t.Setenv("SAMPLES_DAYS", "12")
-	t.Setenv("GIGAPIPE_METRICS_1H_DAYS", "400")
-	envalias.Apply()
+	warnings := captureWarnings(t)
 	cfg := configWithDatabases(t)
+	if err := portCHEnv(cfg); err != nil {
+		t.Fatal(err)
+	}
+	db := cfg.Setting.DATABASE_DATA[0]
+	if db.MetricsRawDays != 12 || db.MetricsHourDays != 400 || len(*warnings) != 0 {
+		t.Errorf("raw %d, 1h %d, warnings %q, want 12, 400 and none", db.MetricsRawDays, db.MetricsHourDays, *warnings)
+	}
+}
+
+func TestAnInvalidMetricLifetimeEnvVarWarnsAndKeepsTheDefault(t *testing.T) {
+	t.Setenv("GIGAPIPE_METRICS_1H_DAYS", "off")
+	t.Setenv("GIGAPIPE_METRICS_RAW_DAYS", "0")
+	warnings := captureWarnings(t)
+	cfg := configWithDatabases(t)
+	if err := portCHEnv(cfg); err != nil {
+		t.Fatal(err)
+	}
+	db := cfg.Setting.DATABASE_DATA[0]
+	if db.MetricsRawDays != 0 || db.MetricsHourDays != 0 {
+		t.Errorf("raw %d, 1h %d, want both unset", db.MetricsRawDays, db.MetricsHourDays)
+	}
+	want := []string{`GIGAPIPE_METRICS_RAW_DAYS: invalid value "0"`, `GIGAPIPE_METRICS_1H_DAYS: invalid value "off"`}
+	if len(*warnings) != 2 || !strings.HasPrefix((*warnings)[0], want[0]) || !strings.HasPrefix((*warnings)[1], want[1]) {
+		t.Errorf("warnings = %q, want ones starting %q", *warnings, want)
+	}
+}
+
+func TestStartWarnsAboutAnHourTierShorterThanRawForOneDatabase(t *testing.T) {
+	warnings := captureWarnings(t)
+	cfg := configWithDatabases(t, config.ClokiBaseDataBase{},
+		config.ClokiBaseDataBase{MetricsRawDays: 40, MetricsHourDays: 20})
 	if err := portEnv(cfg); err != nil {
 		t.Fatal(err)
 	}
-	want := metricretention.Tiers{RawDays: 12, FiveMinuteDays: 30, HourDays: 400}
-	if got := metricretention.Configured().Tiers(cfg.Setting.DATABASE_DATA[0].TTLDays, nil); got != want {
-		t.Errorf("tiers = %+v, want %+v", got, want)
+	if len(*warnings) != 1 || !strings.Contains((*warnings)[0], `database "db1"`) ||
+		!strings.Contains((*warnings)[0], "metrics_1h_days (20)") {
+		t.Errorf("warnings = %q, want one metrics_1h_days warning naming db1", *warnings)
 	}
 }
 
-func TestStartWarnsAboutTiersThatBreakTheRuleForOneDatabase(t *testing.T) {
-	t.Setenv("GIGAPIPE_METRICS_5M_DAYS", "20")
+func TestStartWarnsAboutAnInvalidRollupLifetime(t *testing.T) {
+	t.Setenv("METRICS_15S_TTL_DAYS", "off")
 	warnings := captureWarnings(t)
-	if err := portEnv(configWithDatabases(t, 7, 30)); err != nil {
+	if err := portEnv(configWithDatabases(t, config.ClokiBaseDataBase{})); err != nil {
 		t.Fatal(err)
 	}
-	if len(*warnings) != 1 || !strings.Contains((*warnings)[0], `database "db1" (ttl_days 30)`) ||
-		!strings.Contains((*warnings)[0], "GIGAPIPE_METRICS_5M_DAYS (20)") {
-		t.Errorf("warnings = %q, want one GIGAPIPE_METRICS_5M_DAYS warning naming db1 and its ttl_days", *warnings)
-	}
-}
-
-func TestStartWarnsAboutAnInvalidTierSettingAndKeepsGoing(t *testing.T) {
-	t.Setenv("GIGAPIPE_METRICS_1H_DAYS", "off")
-	warnings := captureWarnings(t)
-	if err := portEnv(configWithDatabases(t, 7)); err != nil {
-		t.Fatal(err)
-	}
-	if len(*warnings) != 1 || !strings.Contains((*warnings)[0], `GIGAPIPE_METRICS_1H_DAYS: invalid value "off"`) {
-		t.Errorf("warnings = %q, want one naming GIGAPIPE_METRICS_1H_DAYS and its value", *warnings)
-	}
-	if got := metricretention.Configured().HourDays; got != 0 {
-		t.Errorf("HourDays = %d, want the default", got)
+	if len(*warnings) != 1 || !strings.Contains((*warnings)[0], `METRICS_15S_TTL_DAYS: invalid value "off"`) {
+		t.Errorf("warnings = %q, want one naming METRICS_15S_TTL_DAYS", *warnings)
 	}
 }
