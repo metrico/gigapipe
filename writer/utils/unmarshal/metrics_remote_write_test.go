@@ -57,9 +57,14 @@ type metricRows struct {
 
 func withCityHashFingerprints(t *testing.T) {
 	t.Helper()
+	withFingerprints(t, clcwriter.FINGERPRINT_CityHash)
+}
+
+func withFingerprints(t *testing.T, kind uint) {
+	t.Helper()
 	old := config.Cloki
 	config.Cloki = &clconfig.ClokiConfig{Setting: &clokiconfig.ClokiBaseSettingServer{
-		FingerPrintType: clcwriter.FINGERPRINT_CityHash,
+		FingerPrintType: kind,
 	}}
 	t.Cleanup(func() { config.Cloki = old })
 }
@@ -161,11 +166,11 @@ func samples(tv ...float64) []*prompb.Sample {
 // staleMarkerBits is the Prometheus stale marker NaN.
 const staleMarkerBits uint64 = 0x7ff0000000000002
 
-// Fingerprints from fingerprintLabels (CityHash) over the label set with
-// service_name added.
+// Metric fingerprints (CityHash) over the label set with service_name added,
+// with the top 12 bits taken from cityHash64 of the metric name.
 const (
-	fpHTTPRequestsAPI uint64 = 10423250724175581884
-	fpUpUnknown       uint64 = 6552610143372409600
+	fpHTTPRequestsAPI uint64 = 4672154000023458492
+	fpUpUnknown       uint64 = 15145478232395315968
 )
 
 func TestRemoteWriteSeriesLabelsAndFingerprint(t *testing.T) {
@@ -205,6 +210,38 @@ func TestRemoteWriteSeriesLabelsAndFingerprint(t *testing.T) {
 	wantMeta := []metadataRow{{"http_requests_total", "counter", "Requests.", "requests"}}
 	if len(rows.metadata) != 1 || rows.metadata[0] != wantMeta[0] {
 		t.Fatalf("metadata rows: got %+v, want %+v", rows.metadata, wantMeta)
+	}
+}
+
+func TestRemoteWriteBernsteinFingerprintGetsNamePrefix(t *testing.T) {
+	withFingerprints(t, clcwriter.FINGERPRINT_Bernstein)
+	rows := pushRemoteWrite(t, newNode(t), &prompb.WriteRequest{Timeseries: []*prompb.TimeSeries{
+		{Labels: lbls("__name__", "up"), Samples: samples(1000, 1)},
+	}})
+	if len(rows.series) != 1 {
+		t.Fatalf("series rows: got %+v", rows.series)
+	}
+	fp := rows.series[0].fp
+	// 0xd22 is the top 12 bits of cityHash64('up'); a Bernstein hash fills only the low 32 bits.
+	if fp>>52 != 0xd22 || fp>>32&(1<<20-1) != 0 || uint32(fp) == 0 {
+		t.Fatalf("fingerprint %#x: want prefix 0xd22 over a 32-bit hash", fp)
+	}
+	if rows.staging[0].fp != fp {
+		t.Fatalf("staging fingerprint %d, series fingerprint %d", rows.staging[0].fp, fp)
+	}
+}
+
+func TestRemoteWriteNamelessSeriesKeepsFingerprint(t *testing.T) {
+	withCityHashFingerprints(t)
+	rows := pushRemoteWrite(t, newNode(t), &prompb.WriteRequest{Timeseries: []*prompb.TimeSeries{
+		{Labels: lbls("job", "api"), Samples: samples(1000, 1)},
+	}})
+	if len(rows.series) != 1 {
+		t.Fatalf("series rows: got %+v", rows.series)
+	}
+	want := fingerprintLabels([][]string{{"job", "api"}, {"service_name", "api"}})
+	if got := rows.series[0].fp; got != want {
+		t.Fatalf("fingerprint: got %d, want %d", got, want)
 	}
 }
 

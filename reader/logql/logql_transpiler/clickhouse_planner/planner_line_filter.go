@@ -90,7 +90,7 @@ func (l *LineFilterPlanner) buildSimpleCondition(fn string, s *log_parser.LineFi
 		return sql.Eq(&SqlMatch{
 			col:     sql.NewRawObject("string"),
 			pattern: val,
-		}, sql.NewIntVal(1)), nil
+		}, sql.NewIntVal(0)), nil
 	case "|>":
 		likeOp := patternMatch(val)
 		return sql.BinaryLogicalOp("LIKE", sql.NewRawObject("string"), sql.NewStringVal(likeOp)), nil
