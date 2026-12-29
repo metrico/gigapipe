@@ -375,7 +375,7 @@ func (p *parserDoer) onEntries(labels [][]string, timestampsNS []int64, message 
 	p.tsSpl.spl.MType = append(p.tsSpl.spl.MType, slices.Repeat([]uint8{model.SAMPLE_TYPE_LOG}, len(timestampsNS))...)
 
 	for i, tsns := range timestampsNS {
-		dates[time.Unix(tsns/1000000000, 0).Truncate(time.Hour*24)] = true
+		dates[utcDay(tsns)] = true
 		p.tsSpl.spl.Size += len(message[i]) + 26
 	}
 
@@ -428,7 +428,7 @@ func (p *parserDoer) onSpan(traceId []byte, spanId []byte, timestampNs int64, du
 		p.attrs.MDurationNs = append(p.attrs.MDurationNs, durationNs)
 		p.attrs.MKey = append(p.attrs.MKey, k)
 		p.attrs.MVal = append(p.attrs.MVal, val[i])
-		p.attrs.MDate = append(p.attrs.MDate, time.Unix(timestampNs/1000000000, 0))
+		p.attrs.MDate = append(p.attrs.MDate, utcDay(timestampNs))
 		p.attrs.Size += 40 + len(k) + len(val[i])
 	}
 
@@ -563,4 +563,9 @@ func maybeAddFp(date time.Time, fp uint64, fpCache numbercache.ICache[uint64]) b
 	copy(bs[8:16], unsafe.Slice((*byte)(unsafe.Pointer(&fp)), 16))
 	_fp := city.CH64(bs[:])
 	return !fpCache.CheckAndSet(_fp)
+}
+
+// utcDay returns the UTC midnight of the day holding tsNs.
+func utcDay(tsNs int64) time.Time {
+	return time.Unix(tsNs/1000000000, 0).UTC().Truncate(24 * time.Hour)
 }

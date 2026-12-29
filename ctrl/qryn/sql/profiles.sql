@@ -164,3 +164,18 @@ ALTER TABLE {{.DB}}.profiles_series_keys {{.OnCluster}}
     MODIFY COLUMN key String CODEC(ZSTD(1)),
     MODIFY COLUMN val String CODEC(ZSTD(1)),
     MODIFY COLUMN val_id UInt64 CODEC(ZSTD(1));
+
+ALTER TABLE {{.DB}}.profiles_series_mv {{.OnCluster}} MODIFY QUERY
+SELECT
+  toDate(toDateTime(intDiv(timestamp_ns, 1000000000), 'UTC')) as date,
+  concatWithSeparator(':', type, period_type, period_unit) as type_id,
+  sample_types_units,
+  service_name,
+  cityHash64(arraySort(arrayConcat(
+    profiles_input.tags, [
+    ('__type__', type_id),
+    ('__sample_types_units__', arrayStringConcat(arrayMap(x -> x.1 || ':' || x.2, arraySort(sample_types_units)), ';')),
+    ('service_name', service_name)
+  ])) as _tags) as fingerprint,
+  arrayConcat(profiles_input.tags, [('service_name', service_name)]) as tags
+FROM profiles_input;
