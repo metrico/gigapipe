@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
-	"sync"
-	"sync/atomic"
+	"runtime"
 	"time"
 
 	"github.com/metrico/qryn/v5/writer/chwrapper"
 	config "github.com/metrico/qryn/v5/writer/config"
+	"github.com/metrico/qryn/v5/writer/metric"
 	"github.com/metrico/qryn/v5/writer/model"
 	"github.com/metrico/qryn/v5/writer/pattern/clustering"
 	"github.com/metrico/qryn/v5/writer/service"
@@ -25,10 +25,14 @@ var (
 	patternsTable         string
 )
 
+const maxPatternInserts = 16
+
 var (
-	tokPool     = sync.Pool{}
-	tokPoolSize atomic.Int32
-	done        chan struct{}
+	done chan struct{}
+	// patternWork is created by Init. A nil queue means patterns are not running.
+	patternWork *patternQueue
+	// patternInserts limits the pattern inserts waiting for ClickHouse.
+	patternInserts = make(chan struct{}, maxPatternInserts)
 )
 
 func Stop() {
@@ -36,54 +40,53 @@ func Stop() {
 		logger.Info("Stopping Pattern Controller goroutines...")
 		close(done)
 		done = nil
+		patternWork.stop()
 	}
 }
 
-func skipLine() bool {
-	if config.Cloki.Setting.DRILLDOWN_SETTINGS.LogPatternsDownsampling == 1 {
+// sampleLine reports whether a line takes part in pattern extraction.
+// Downsampling is the share of lines kept: 1 keeps all, 0 none.
+func sampleLine(downsampling float64) bool {
+	if downsampling >= 1 {
+		return true
+	}
+	return downsampling > 0 && rand.Float64() < downsampling
+}
+
+// ClusterLines hands the sampled lines to the pattern workers. It never waits:
+// when the queue is full the lines are left out of the patterns and counted.
+func ClusterLines(lines []string, fingerprints []uint64, timestamps []int64) {
+	if InsertServiceRegistry == nil || patternWork == nil {
+		return
+	}
+	patternWork.offer(lines, fingerprints, timestamps,
+		config.Cloki.Setting.DRILLDOWN_SETTINGS.LogPatternsDownsampling)
+}
+
+// clusterJob adds the lines of one job to the clusterer.
+func clusterJob(job *patternJob, toks []clustering.Token) []clustering.Token {
+	for i := range job.lines {
+		toks = clustering.Lex(job.lines[i].Line, toks[:0])
+		job.lines[i].Tokens = toks
+		ClusteringService.Add(&job.lines[i])
+	}
+	return toks
+}
+
+// startPatternInsert runs insert unless maxPatternInserts are already running.
+// A skipped insert counts its rows as dropped.
+func startPatternInsert(rows int, insert func()) bool {
+	select {
+	case patternInserts <- struct{}{}:
+	default:
+		metric.PatternSamplesDropped.Add(float64(rows))
 		return false
 	}
-	return rand.Float64() < (1 - config.Cloki.Setting.DRILLDOWN_SETTINGS.LogPatternsDownsampling)
-}
-
-func getToks() []clustering.Token {
-	toks := tokPool.Get()
-	if toks != nil {
-		tokPoolSize.Add(-1)
-		return toks.([]clustering.Token)
-	}
-	return make([]clustering.Token, 0, 150)
-}
-
-func putToks(toks []clustering.Token) {
-	if tokPoolSize.Load() > 100 {
-		return
-	}
-	toks = toks[:0]
-	tokPool.Put(toks)
-	tokPoolSize.Add(1)
-}
-
-func ClusterLines(lines []string, fingerprints []uint64, timestamps []int64) {
-	if InsertServiceRegistry == nil {
-		return
-	}
 	go func() {
-		toks := getToks()
-		defer putToks(toks)
-		var logLine clustering.LogLine
-		for i, line := range lines {
-			if skipLine() {
-				continue
-			}
-			logLine.Line = line
-			logLine.Fingerprint = fingerprints[i]
-			logLine.TimestampNs = timestamps[i]
-			logLine.Tokens = clustering.Lex(line, toks)
-			ClusteringService.Add(&logLine)
-			toks = toks[:0]
-		}
+		defer func() { <-patternInserts }()
+		insert()
 	}()
+	return true
 }
 
 type InitOpts struct {
@@ -102,6 +105,9 @@ func Init(opts InitOpts) {
 		patternsTable = "patterns_dist"
 	}
 	done = make(chan struct{})
+	maxLineKB, queueMB := config.PatternLimits()
+	patternWork = newPatternQueue(int64(queueMB)<<20, maxLineKB<<10)
+	patternWork.run(max(1, runtime.GOMAXPROCS(0)/4), done)
 	err := syncPatterns(time.Minute * 5)
 	if err != nil {
 		logger.Error("Failed to load patterns: " + err.Error())
@@ -170,12 +176,12 @@ func RunFlush() {
 				logger.Error("Failed to get pattern insert service: ", err)
 				continue
 			}
-			go func() {
+			startPatternInsert(len(data), func() {
 				_, err := svc.Request(&req, service.INSERT_MODE_DEFAULT).Get()
 				if err != nil {
 					logger.Error("Failed to flush clustered lines: ", err)
 				}
-			}()
+			})
 		}
 	}
 }

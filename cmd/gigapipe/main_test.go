@@ -289,3 +289,33 @@ func TestStartWarnsAboutAnInvalidRollupLifetime(t *testing.T) {
 		t.Errorf("warnings = %q, want one naming METRICS_15S_TTL_DAYS", *warnings)
 	}
 }
+
+func TestThePatternLimitEnvVarsFillTheDrilldownSettings(t *testing.T) {
+	t.Setenv("GIGAPIPE_LOG_PATTERN_MAX_LINE_KB", "0")
+	t.Setenv("GIGAPIPE_LOG_PATTERN_QUEUE_MB", "128")
+	warnings := captureWarnings(t)
+	cfg := configWithDatabases(t)
+	portPatternEnv(cfg)
+	d := cfg.Setting.DRILLDOWN_SETTINGS
+	if d.LogPatternsMaxLineKB != 0 || d.LogPatternsQueueMB != 128 || len(*warnings) != 0 {
+		t.Errorf("line %d KB, queue %d MB, warnings %q, want 0, 128 and none", d.LogPatternsMaxLineKB, d.LogPatternsQueueMB, *warnings)
+	}
+}
+
+func TestAnInvalidPatternLimitEnvVarWarnsAndKeepsTheConfiguredValue(t *testing.T) {
+	t.Setenv("GIGAPIPE_LOG_PATTERN_MAX_LINE_KB", "-1")
+	t.Setenv("GIGAPIPE_LOG_PATTERN_QUEUE_MB", "0")
+	warnings := captureWarnings(t)
+	cfg := configWithDatabases(t)
+	cfg.Setting.DRILLDOWN_SETTINGS.LogPatternsMaxLineKB = 32
+	cfg.Setting.DRILLDOWN_SETTINGS.LogPatternsQueueMB = 16
+	portPatternEnv(cfg)
+	d := cfg.Setting.DRILLDOWN_SETTINGS
+	if d.LogPatternsMaxLineKB != 32 || d.LogPatternsQueueMB != 16 {
+		t.Errorf("line %d KB, queue %d MB, want 32 and 16", d.LogPatternsMaxLineKB, d.LogPatternsQueueMB)
+	}
+	want := []string{`GIGAPIPE_LOG_PATTERN_MAX_LINE_KB: invalid value "-1"`, `GIGAPIPE_LOG_PATTERN_QUEUE_MB: invalid value "0"`}
+	if len(*warnings) != 2 || !strings.HasPrefix((*warnings)[0], want[0]) || !strings.HasPrefix((*warnings)[1], want[1]) {
+		t.Errorf("warnings = %q, want ones starting %q", *warnings, want)
+	}
+}
