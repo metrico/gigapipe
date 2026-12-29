@@ -308,8 +308,7 @@ func TestOnlySearchReadsCandidates(t *testing.T) {
 	}
 }
 
-// A slice's date bounds are one UTC day wider than its range each way, in any
-// reader time zone.
+// A slice's date bounds are the UTC dates of its range, in any reader time zone.
 func TestSliceDateBoundsDoNotDependOnTheReaderZone(t *testing.T) {
 	bound := regexp.MustCompile(`date\) (>=|<=) \('([0-9-]+)'\)`)
 	from := time.Date(2026, 11, 6, 17, 0, 0, 0, time.UTC)
@@ -326,7 +325,7 @@ func TestSliceDateBoundsDoNotDependOnTheReaderZone(t *testing.T) {
 				t.Fatalf("offset %d %s: no date bounds:\n%s", offset, query, res)
 			}
 			for _, b := range bounds {
-				want := map[string]string{">=": "2026-11-05", "<=": "2026-11-07"}[b[1]]
+				want := map[string]string{">=": "2026-11-06", "<=": "2026-11-06"}[b[1]]
 				if b[2] != want {
 					t.Errorf("offset %d %s: date %s %s, want %s", offset, query, b[1], b[2], want)
 				}
