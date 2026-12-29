@@ -291,9 +291,10 @@ func (r *LogClusterRow) flush() []LogClusterSample {
 	return samples
 }
 
+// match adds a sample to every cluster the line fits, under the write lock.
 func (r *LogClusterRow) match(l *LogLine) bool {
-	r.m.RLock()
-	defer r.m.RUnlock()
+	r.m.Lock()
+	defer r.m.Unlock()
 	var res bool
 	for _, c := range r.clusters {
 		if c.matcher.match(l.Line) {
@@ -428,75 +429,100 @@ type PatternInfo struct {
 	Tokens          []Token
 }
 
+// SyncPatterns loads the patterns other writers stored. It queries the store
+// without holding the clusterer lock.
 func (c *LogClusterer) SyncPatterns(svc PatternSyncSvc) error {
-	c.m.Lock()
-	defer c.m.Unlock()
 	logger.Info("Syncing clusters...")
 	start := time.Now()
-	var patternsToRequest []uint64
 	patternIds, err := svc.GetPatternIDs()
 	if err != nil {
 		return err
 	}
-	patternIDsMap := map[uint64]uint64{}
-	for _, id := range patternIds {
-		if iter, ok := patternIDsMap[id[0]]; !ok || iter < id[1] {
-			patternIDsMap[id[0]] = id[1]
-		}
-	}
-	for _, __clust := range c.clusters {
-		for _, _clust := range __clust {
-			for _, clust := range _clust.clusters {
-				iterationId := patternIDsMap[clust.PatternId]
-				if iterationId == 0 {
-					continue
-				}
-				if iterationId <= clust.IterationId {
-					delete(patternIDsMap, clust.PatternId)
-					continue
-				}
-				patternsToRequest = append(patternsToRequest, clust.PatternId)
-			}
-		}
-	}
-	for patternId := range patternIDsMap {
-		patternsToRequest = append(patternsToRequest, patternId)
-	}
-
-	patterns, err := svc.GetPatterns(patternsToRequest)
+	patterns, err := svc.GetPatterns(c.outdatedPatterns(patternIds))
 	if err != nil {
 		return err
 	}
-	patternsMap := make(map[uint64]*PatternInfo)
-	for _, pattern := range patterns {
-		patternsMap[pattern.Id] = &pattern
-	}
-	var clusterSynced int
-	var clusterAdded int
-	for _, __clust := range c.clusters {
-		for _, _clust := range __clust {
-			for _, clust := range _clust.clusters {
-				newPattern := patternsMap[clust.PatternId]
-				if newPattern != nil {
-					clust.sync(newPattern.IterationId, newPattern.Tokens)
-					delete(patternsMap, clust.PatternId)
-					clusterSynced++
-				}
-			}
-		}
-	}
-	clusterAdded = len(patternsMap)
-	for _, p := range patternsMap {
-		patId := getLogId(&LogLine{Tokens: p.Tokens})
-		if _, ok := c.clusters[patId.FirstToken.Value]; !ok {
-			c.clusters[patId.FirstToken.Value] = make(map[LogClusterId]*LogClusterRow)
-		}
-		if _, ok := c.clusters[patId.FirstToken.Value][patId]; !ok {
-			c.clusters[patId.FirstToken.Value][patId] = &LogClusterRow{}
-		}
-		c.clusters[patId.FirstToken.Value][patId].clusters = append(c.clusters[patId.FirstToken.Value][patId].clusters,
-			loadLogCluster(p))
-	}
+	clusterSynced, clusterAdded := c.applyPatterns(patterns)
 	logger.Info("Cluster sync completed in ", time.Since(start), ": ", clusterSynced, " clusters synced, ", clusterAdded, " clusters added")
 	return nil
+}
+
+// outdatedPatterns returns the ids of the stored patterns that are missing here
+// or newer than the local ones.
+func (c *LogClusterer) outdatedPatterns(patternIds [][2]uint64) []uint64 {
+	latest := map[uint64]uint64{}
+	for _, id := range patternIds {
+		if iter, ok := latest[id[0]]; !ok || iter < id[1] {
+			latest[id[0]] = id[1]
+		}
+	}
+	c.forEachCluster(func(clust *LogCluster) {
+		if iterationId, ok := latest[clust.PatternId]; ok && iterationId <= clust.IterationId {
+			delete(latest, clust.PatternId)
+		}
+	})
+	res := make([]uint64, 0, len(latest))
+	for patternId := range latest {
+		res = append(res, patternId)
+	}
+	return res
+}
+
+// applyPatterns updates the local clusters and adds the missing ones. A cluster
+// that became newer than the stored pattern in the meantime is left as it is.
+func (c *LogClusterer) applyPatterns(patterns []PatternInfo) (synced, added int) {
+	if len(patterns) == 0 {
+		return 0, 0
+	}
+	byId := make(map[uint64]*PatternInfo, len(patterns))
+	for i := range patterns {
+		byId[patterns[i].Id] = &patterns[i]
+	}
+	c.m.Lock()
+	defer c.m.Unlock()
+	c.forEachClusterLocked(func(clust *LogCluster) {
+		info := byId[clust.PatternId]
+		if info == nil {
+			return
+		}
+		delete(byId, clust.PatternId)
+		if info.IterationId > clust.IterationId {
+			clust.sync(info.IterationId, info.Tokens)
+			synced++
+		}
+	})
+	for _, p := range byId {
+		id := getLogId(&LogLine{Tokens: p.Tokens})
+		if _, ok := c.clusters[id.FirstToken.Value]; !ok {
+			c.clusters[id.FirstToken.Value] = make(map[LogClusterId]*LogClusterRow)
+		}
+		row, ok := c.clusters[id.FirstToken.Value][id]
+		if !ok {
+			row = &LogClusterRow{}
+			c.clusters[id.FirstToken.Value][id] = row
+		}
+		row.m.Lock()
+		row.clusters = append(row.clusters, loadLogCluster(p))
+		row.m.Unlock()
+	}
+	return synced, len(byId)
+}
+
+func (c *LogClusterer) forEachCluster(f func(*LogCluster)) {
+	c.m.RLock()
+	defer c.m.RUnlock()
+	c.forEachClusterLocked(f)
+}
+
+// forEachClusterLocked needs c.m to be held. It takes each row lock itself.
+func (c *LogClusterer) forEachClusterLocked(f func(*LogCluster)) {
+	for _, rows := range c.clusters {
+		for _, row := range rows {
+			row.m.Lock()
+			for _, clust := range row.clusters {
+				f(clust)
+			}
+			row.m.Unlock()
+		}
+	}
 }

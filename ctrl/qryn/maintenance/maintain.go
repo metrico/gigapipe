@@ -4,13 +4,13 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/metrico/cloki-config/config"
 	"github.com/metrico/qryn/v5/ctrl/logger"
 	"github.com/metrico/qryn/v5/ctrl/maintenance"
+	"github.com/metrico/qryn/v5/shared/metricretention"
 )
 
 func upgradeDB(dbObject *config.ClokiBaseDataBase, logger logger.ILogger) error {
@@ -43,20 +43,7 @@ func upgradeDB(dbObject *config.ClokiBaseDataBase, logger logger.ILogger) error 
 	if err != nil {
 		return err
 	}
-	m15Enabled := true
-	if v := os.Getenv("METRICS_15S_ENABLED"); v != "" {
-		m15Enabled, err = strconv.ParseBool(v)
-		if err != nil {
-			return fmt.Errorf("METRICS_15S_ENABLED: invalid value %q", v)
-		}
-	}
-	// Before SyncMetrics15s swaps the MV, so an MV that lost start_count is seen.
-	err = RecordMetrics15sStartCount(conn, dbObject.Name, dbObject.ClusterName, dbObject.ClusterName != "", logger)
-	if err != nil {
-		return err
-	}
-	return SyncMetrics15s(conn, dbObject.Name, dbObject.ClusterName, dbObject.ClusterName != "",
-		m15Enabled, logger)
+	return RecordMetrics15sStartCount(conn, dbObject.Name, dbObject.ClusterName, dbObject.ClusterName != "", logger)
 }
 
 func InitDB(dbObject *config.ClokiBaseDataBase, logger logger.ILogger) error {
@@ -149,34 +136,19 @@ func rotateDB(dbObject *config.ClokiBaseDataBase) error {
 			MoveTo: p.MoveTo,
 		}
 	}
-	metrics15sTTLDays := dbObject.TTLDays
-	if v := os.Getenv("METRICS_15S_TTL_DAYS"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n <= 0 {
-			return fmt.Errorf("METRICS_15S_TTL_DAYS: invalid value %q", v)
-		}
-		metrics15sTTLDays = n
-	}
 	return Rotate(connDb, dbObject.ClusterName, dbObject.ClusterName != "",
-		ttlPolicy, dbObject.TTLDays, metrics15sTTLDays, dbObject.StoragePolicy, logger.Logger)
+		ttlPolicy, dbObject.TTLDays, rollupTTLDays(dbObject), tierLifetimes(dbObject),
+		dbObject.StoragePolicy, logger.Logger)
 }
 
-func RecodecDB(dbObject *config.ClokiBaseDataBase) error {
-	connDb, err := maintenance.ConnectV2(dbObject, true)
-	if err != nil {
-		return err
-	}
-	defer connDb.Close()
-	return UpdateTextCodec(connDb, dbObject.ClusterName != "", dbObject.TextCodec)
+// tierLifetimes is the tier lifetimes of dbObject from its metric lifetime settings.
+func tierLifetimes(dbObject *config.ClokiBaseDataBase) metricretention.Tiers {
+	return metricretention.Resolve(dbObject.MetricsRawDays, dbObject.MetricsHourDays, nil)
 }
 
-func ReindexDB(dbObject *config.ClokiBaseDataBase) error {
-	connDb, err := maintenance.ConnectV2(dbObject, true)
-	if err != nil {
-		return err
-	}
-	defer connDb.Close()
-	return UpdateLogsIndex(connDb, dbObject.ClusterName != "", dbObject.LogsIndex, int(dbObject.LogsIndexGranularity))
+// rollupTTLDays is the lifetime of metrics_15s: METRICS_15S_TTL_DAYS, else the database's TTL.
+func rollupTTLDays(dbObject *config.ClokiBaseDataBase) int {
+	return metricretention.RollupDays(os.Getenv, dbObject.TTLDays)
 }
 
 func effectivePort(db *config.ClokiBaseDataBase) uint32 {

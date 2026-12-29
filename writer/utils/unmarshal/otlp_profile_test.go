@@ -348,10 +348,95 @@ func TestSliceOTLPProfileRoundTrips(t *testing.T) {
 		t.Fatalf("sample not preserved")
 	}
 	// dictionary carried across so frame name resolves
-	name := strAt(req.Profiles().Dictionary().StringTable(),
-		req.Profiles().Dictionary().FunctionTable().At(0).NameStrindex())
-	if name != "main" {
-		t.Fatalf("dict not preserved, name=%q", name)
+	if names := stackFuncNames(req.Profiles().Dictionary(), gotP); len(names[0]) != 1 || names[0][0] != "main" {
+		t.Fatalf("dict not preserved, names=%v", names)
+	}
+	assertZeroEntries(t, req.Profiles().Dictionary())
+}
+
+// assertZeroEntries asserts that every dictionary table is present and starts
+// with its zero value, as OTLP profiles require of index 0 ("not set").
+func assertZeroEntries(t *testing.T, d pprofile.ProfilesDictionary) {
+	t.Helper()
+	if d.StringTable().Len() == 0 || d.StringTable().At(0) != "" {
+		t.Fatalf("string_table[0] is not \"\"")
+	}
+	if d.FunctionTable().Len() == 0 {
+		t.Fatalf("function_table is empty")
+	}
+	if f := d.FunctionTable().At(0); f.NameStrindex() != 0 || f.SystemNameStrindex() != 0 ||
+		f.FilenameStrindex() != 0 || f.StartLine() != 0 {
+		t.Fatalf("function_table[0] is not the zero value")
+	}
+	if d.MappingTable().Len() == 0 || !d.MappingTable().At(0).Equal(pprofile.NewMapping()) {
+		t.Fatalf("mapping_table[0] is not the zero value")
+	}
+	if d.LocationTable().Len() == 0 || !d.LocationTable().At(0).Equal(pprofile.NewLocation()) {
+		t.Fatalf("location_table[0] is not the zero value")
+	}
+	if d.StackTable().Len() == 0 || !d.StackTable().At(0).Equal(pprofile.NewStack()) {
+		t.Fatalf("stack_table[0] is not the zero value")
+	}
+	if d.AttributeTable().Len() == 0 || !d.AttributeTable().At(0).Equal(pprofile.NewKeyValueAndUnit()) {
+		t.Fatalf("attribute_table[0] is not the zero value")
+	}
+	if d.LinkTable().Len() == 0 || !d.LinkTable().At(0).Equal(pprofile.NewLink()) {
+		t.Fatalf("link_table[0] is not the zero value")
+	}
+}
+
+// A dictionary that already starts every table with its zero value keeps
+// "not set" references at 0, and the slice carries one zero entry per table.
+func TestSliceOTLPProfileKeepsZeroEntries(t *testing.T) {
+	profs := pprofile.NewProfiles()
+	dict := profs.Dictionary()
+	dict.StringTable().Append("", "cpu", "nanoseconds", "main", "decoy")
+	dict.FunctionTable().AppendEmpty()
+	dict.MappingTable().AppendEmpty()
+	dict.LocationTable().AppendEmpty()
+	dict.StackTable().AppendEmpty()
+	dict.AttributeTable().AppendEmpty()
+	dict.LinkTable().AppendEmpty()
+	dict.FunctionTable().AppendEmpty().SetNameStrindex(4) // 1: decoy
+	dict.FunctionTable().AppendEmpty().SetNameStrindex(3) // 2: main
+	loc := dict.LocationTable().AppendEmpty()             // 1: no mapping
+	loc.Lines().AppendEmpty().SetFunctionIndex(2)
+	dict.StackTable().AppendEmpty().LocationIndices().Append(1) // 1
+
+	p := profs.ResourceProfiles().AppendEmpty().ScopeProfiles().AppendEmpty().Profiles().AppendEmpty()
+	p.SampleType().SetTypeStrindex(1)
+	p.SampleType().SetUnitStrindex(2)
+	s := p.Samples().AppendEmpty()
+	s.SetStackIndex(1)
+	s.Values().Append(7)
+
+	b, err := sliceOTLPProfile(p, dict)
+	if err != nil {
+		t.Fatalf("slice: %v", err)
+	}
+	req := pprofileotlp.NewExportRequest()
+	if err := req.UnmarshalProto(b); err != nil {
+		t.Fatalf("unmarshal slice: %v", err)
+	}
+	pd := req.Profiles().Dictionary()
+	pp := req.Profiles().ResourceProfiles().At(0).ScopeProfiles().At(0).Profiles().At(0)
+	assertZeroEntries(t, pd)
+	validatePrunedIndices(t, pd, pp)
+
+	// One zero entry per table plus the referenced entries; the decoy is dropped.
+	got := [7]int{pd.StringTable().Len(), pd.FunctionTable().Len(), pd.LocationTable().Len(),
+		pd.MappingTable().Len(), pd.StackTable().Len(), pd.AttributeTable().Len(), pd.LinkTable().Len()}
+	if want := [7]int{4, 2, 2, 1, 2, 1, 1}; got != want {
+		t.Fatalf("table lengths str/func/loc/map/stack/attr/link = %v, want %v", got, want)
+	}
+	if mi := pd.LocationTable().At(1).MappingIndex(); mi != 0 {
+		t.Fatalf("location without mapping has mapping index %d, want 0", mi)
+	}
+	if li := pp.Samples().At(0).LinkIndex(); li != 0 {
+		t.Fatalf("sample without link has link index %d, want 0", li)
+	}
+	if names := stackFuncNames(pd, pp); len(names[0]) != 1 || names[0][0] != "main" {
+		t.Fatalf("names = %v, want [[main]]", names)
 	}
 }
 
@@ -597,17 +682,25 @@ func TestSliceOTLPProfilePrunesAndRoundTrips(t *testing.T) {
 			t.Fatalf("decoy string %q leaked into pruned dict", str)
 		}
 	}
-	if pd.FunctionTable().Len() != 2 {
-		t.Fatalf("pruned FunctionTable len=%d, want 2 (decoy dropped)", pd.FunctionTable().Len())
+	// The source's entry 0s hold data (a producer predating the zero-entry
+	// rule), so each referenced one gets its own index after the zero entry.
+	if pd.FunctionTable().Len() != 3 {
+		t.Fatalf("pruned FunctionTable len=%d, want 3 (zero + 2, decoy dropped)", pd.FunctionTable().Len())
 	}
-	if pd.MappingTable().Len() != 1 {
-		t.Fatalf("pruned MappingTable len=%d, want 1 (decoy dropped)", pd.MappingTable().Len())
+	if pd.MappingTable().Len() != 2 {
+		t.Fatalf("pruned MappingTable len=%d, want 2 (zero + 1, decoy dropped)", pd.MappingTable().Len())
 	}
-	if pd.LinkTable().Len() != 1 {
-		t.Fatalf("pruned LinkTable len=%d, want 1", pd.LinkTable().Len())
+	if pd.LinkTable().Len() != 2 {
+		t.Fatalf("pruned LinkTable len=%d, want 2 (zero + 1)", pd.LinkTable().Len())
 	}
-	if pd.AttributeTable().Len() != 4 {
-		t.Fatalf("pruned AttributeTable len=%d, want 4", pd.AttributeTable().Len())
+	if pd.AttributeTable().Len() != 5 {
+		t.Fatalf("pruned AttributeTable len=%d, want 5 (zero + 4)", pd.AttributeTable().Len())
+	}
+	assertZeroEntries(t, pd)
+	// The sample's link was the source's entry 0, which holds data: it must
+	// still resolve to that link, not to "not set".
+	if l := pd.LinkTable().At(int(pp.Samples().At(0).LinkIndex())); l.TraceID()[0] != 1 {
+		t.Fatalf("sample link not preserved: %v", l.TraceID())
 	}
 
 	// functional equivalence: stack function names identical source vs pruned

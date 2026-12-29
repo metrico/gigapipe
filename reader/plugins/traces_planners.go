@@ -7,6 +7,7 @@ import (
 	"github.com/metrico/qryn/v5/reader/logql/logql_transpiler/shared"
 	"github.com/metrico/qryn/v5/reader/model"
 	sql "github.com/metrico/qryn/v5/reader/utils/sql_select"
+	"github.com/prometheus/prometheus/model/labels"
 )
 
 // TracesDataPlugin replaces a search's data statement. main lists the result's
@@ -53,19 +54,22 @@ func GetGetTracesQueryPlugin() *GetTracesQueryPlugin {
 	return getTracesQueryPlugin
 }
 
-type LabelsGetterPlugin interface {
-	GetLabelsQuery(ctx context.Context, conn *model.DataDatabasesMap,
-		fingerprints map[uint64]bool, from time.Time, to time.Time) sql.ISelect
+// MetricLabelsGetterPlugin selects the label sets of the series a PromQL selector reads.
+// Rows: fingerprint UInt64, label_set Map(String, String). Samples are read for the
+// fingerprints the series index selects.
+type MetricLabelsGetterPlugin interface {
+	GetMetricLabelsQuery(ctx context.Context, conn *model.DataDatabasesMap,
+		matchers []*labels.Matcher, from time.Time, to time.Time) string
 }
 
-var labelsGetterPlugin *LabelsGetterPlugin
+var metricLabelsGetterPlugin *MetricLabelsGetterPlugin
 
-func RegisterLabelsGetterPlugin(plugin LabelsGetterPlugin) {
-	labelsGetterPlugin = &plugin
+func RegisterMetricLabelsGetterPlugin(plugin MetricLabelsGetterPlugin) {
+	metricLabelsGetterPlugin = &plugin
 }
 
-func GetLabelsGetterPlugin() *LabelsGetterPlugin {
-	return labelsGetterPlugin
+func GetMetricLabelsGetterPlugin() *MetricLabelsGetterPlugin {
+	return metricLabelsGetterPlugin
 }
 
 // InitIndexPlannerPlugin: see AttrlessConditionPlannerPlugin for the reads it doesn't cover.

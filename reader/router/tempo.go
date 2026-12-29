@@ -19,6 +19,8 @@ func RouteTempo(app *http.ServeMux, dataSession model.IDBRegistry) {
 	app.HandleFunc("GET /tempo/api/traces/{traceId}", ctrl.Trace)
 	app.HandleFunc("GET /api/traces/{traceId}", ctrl.Trace)
 	app.HandleFunc("GET /api/traces/{traceId}/json", ctrl.Trace)
+	app.HandleFunc("GET /tempo/api/v2/traces/{traceId}", ctrl.TraceV2)
+	app.HandleFunc("GET /api/v2/traces/{traceId}", ctrl.TraceV2)
 	app.HandleFunc("GET /tempo/api/echo", ctrl.Echo)
 	app.HandleFunc("GET /api/echo", ctrl.Echo)
 	app.HandleFunc("GET /tempo/api/search/tags", ctrl.Tags)

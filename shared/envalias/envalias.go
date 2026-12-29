@@ -55,6 +55,12 @@ var deprecated = map[string]string{
 	"QRYN_RULER_MAX_LOGQL_RESULT_BYTES": "GIGAPIPE_RULER_MAX_LOGQL_RESULT_BYTES",
 }
 
+// retired lists settings nothing reads, with what takes their place.
+var retired = map[string]string{
+	"METRICS_15S_ENABLED": "the metric retention tiers always exist",
+	"COMPAT_4_0_19":       "nothing replaces it",
+}
+
 // Apply copies every GIGAPIPE_-prefixed variable onto the legacy name or names
 // the configuration layer reads, overwriting whatever was there. Overwriting is
 // deliberate: when a deployment sets both, the GIGAPIPE_ value is the one that
@@ -106,6 +112,11 @@ func deprecationWarnings() []string {
 		out = append(out, fmt.Sprintf(
 			"%s is deprecated and will be removed in a future release; use %s instead",
 			legacy, current))
+	}
+	for name, instead := range retired {
+		if _, set := os.LookupEnv(name); set {
+			out = append(out, fmt.Sprintf("%s has no effect; %s", name, instead))
+		}
 	}
 	sort.Strings(out)
 	return out

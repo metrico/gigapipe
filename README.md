@@ -166,6 +166,18 @@ span (its parent, ancestors, siblings and roots) is read from the whole
 trace, whenever those spans started. A long-running root that started before
 `from` still links its descendants inside the range.
 
+#### Trace by ID
+
+- `GET /api/traces/{traceId}` - the trace as OTLP JSON, or as protobuf with
+  `Accept: application/protobuf`
+- `GET /api/v2/traces/{traceId}` - the same trace in Tempo's v2 envelope,
+  `{"trace": {"resourceSpans": [...]}, "metrics": {}}`, or a
+  `TraceByIDResponse` protobuf
+
+Both take optional `start` and `end` in Unix seconds and are also served under
+the `/tempo` prefix. For an unknown trace ID, v1 returns HTTP 404 and v2, like
+Tempo, returns HTTP 200 with an empty trace, `{"trace":{},"metrics":{}}`.
+
 #### Search results
 
 - `GET /api/search` - TraceQL search (`q`, `start`, `end`, `limit`, `spss`)

@@ -80,7 +80,7 @@ CLUSTER_COMPOSE = docker compose -p gigapipe-migrations-cluster \
 test-integration-cluster: build
 	$(CLUSTER_COMPOSE) up -d --wait e2e-clickhouse e2e-clickhouse2; status=$$?; \
 	if [ $$status -eq 0 ]; then \
-		go test -tags integration,integration_cluster -count=1 -v -run TestSchemaMigrationsCluster ./test/integration/...; \
+		CLICKHOUSE_DB=default go test -tags integration,integration_cluster -count=1 -v -run TestSchemaMigrationsCluster ./test/integration/...; \
 		status=$$?; \
 	fi; \
 	$(CLUSTER_COMPOSE) down -v --remove-orphans; \

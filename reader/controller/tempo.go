@@ -17,6 +17,7 @@ import (
 	common "go.opentelemetry.io/proto/otlp/common/v1"
 	resource "go.opentelemetry.io/proto/otlp/resource/v1"
 	v1 "go.opentelemetry.io/proto/otlp/trace/v1"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -25,7 +26,23 @@ type TempoController struct {
 	Service model.ITempoService
 }
 
+// Trace serves a trace by ID as OTLP JSON, or as an OTLP TracesData protobuf
+// when the client sends Accept: application/protobuf.
 func (t *TempoController) Trace(w http.ResponseWriter, r *http.Request) {
+	t.serveTrace(w, r, false)
+}
+
+// TraceV2 serves a trace by ID on /api/v2/traces/{traceId}. The trace is wrapped
+// in Tempo's v2 envelope: {"trace": {"resourceSpans": [...]}, "metrics": {}} in
+// JSON, or a TraceByIDResponse protobuf with the trace in field 1 and empty
+// metrics in field 2. The status field is left out, as Tempo leaves it out for a
+// complete trace. Like Tempo, an unknown trace ID gets 200 with an empty trace,
+// where v1 answers 404.
+func (t *TempoController) TraceV2(w http.ResponseWriter, r *http.Request) {
+	t.serveTrace(w, r, true)
+}
+
+func (t *TempoController) serveTrace(w http.ResponseWriter, r *http.Request, v2 bool) {
 	internalCtx, err := RunPreRequestPlugins(r)
 	if err != nil {
 		PromError(500, err.Error(), w)
@@ -109,7 +126,7 @@ func (t *TempoController) Trace(w http.ResponseWriter, r *http.Request) {
 		for _, spans := range spansByServiceName {
 			resourceSpans = append(resourceSpans, spans)
 		}
-		if len(resourceSpans) == 0 {
+		if len(resourceSpans) == 0 && !v2 {
 			http.Error(w, "Not found", http.StatusNotFound)
 			return
 		}
@@ -121,6 +138,11 @@ func (t *TempoController) Trace(w http.ResponseWriter, r *http.Request) {
 			PromError(500, err.Error(), w)
 			return
 		}
+		if v2 {
+			// TracesData and the envelope's Trace message both hold the resource
+			// spans in field 1, so the TracesData bytes are the Trace message.
+			bTraceData = appendTraceByIDResponse(bTraceData)
+		}
 		w.Header().Set("Content-Type", "application/protobuf")
 		w.Write(bTraceData)
 	default:
@@ -129,13 +151,24 @@ func (t *TempoController) Trace(w http.ResponseWriter, r *http.Request) {
 			spans = append(spans, span)
 		}
 		if len(spans) == 0 {
+			if v2 {
+				w.Header().Set("Content-Type", "application/json")
+				w.Write([]byte(`{"trace":{},"metrics":{}}`))
+				return
+			}
 			http.Error(w, "Not found", http.StatusNotFound)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"resourceSpans": [{
+		if v2 {
+			w.Write([]byte(`{"trace": {"resourceSpans": [{
+			"resource":{"attributes":[{"key":"collector","value":{"stringValue":"gigapipe"}}]},
+			"scopeSpans": [{ "spans": [`))
+		} else {
+			w.Write([]byte(`{"resourceSpans": [{
 			"resource":{"attributes":[{"key":"collector","value":{"stringValue":"gigapipe"}}]},
 			"instrumentationLibrarySpans": [{ "spans": [`))
+		}
 		for i, span := range spans {
 			res, err := json.Marshal(unmarshal.SpanToJSONSpan(span.Span, span.ServiceName))
 			if err != nil {
@@ -148,7 +181,19 @@ func (t *TempoController) Trace(w http.ResponseWriter, r *http.Request) {
 			w.Write(res)
 		}
 		w.Write([]byte("]}]}]}"))
+		if v2 {
+			w.Write([]byte(`,"metrics":{}}`))
+		}
 	}
+}
+
+// appendTraceByIDResponse encodes a TraceByIDResponse holding trace, an encoded
+// Trace message, in field 1 and an empty metrics message in field 2.
+func appendTraceByIDResponse(trace []byte) []byte {
+	b := protowire.AppendTag(nil, 1, protowire.BytesType)
+	b = protowire.AppendBytes(b, trace)
+	b = protowire.AppendTag(b, 2, protowire.BytesType)
+	return protowire.AppendBytes(b, nil)
 }
 
 func (t *TempoController) Echo(w http.ResponseWriter, r *http.Request) {

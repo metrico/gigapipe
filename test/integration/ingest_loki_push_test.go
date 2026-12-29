@@ -9,7 +9,7 @@
 // stack. If a case fails after an intended change (for example the samples
 // table split in #972), review the difference and edit the case by hand.
 //
-// ClickHouse is read with clickhouseQuery (process_test.go), over its HTTP
+// ClickHouse is read with clickhouseQuery (helpers_test.go), over its HTTP
 // interface at CLICKHOUSE_HTTP_URL (default http://localhost:8123), in the
 // database CLICKHOUSE_DB (default cloki).
 
@@ -414,7 +414,7 @@ func postBody(t *testing.T, path, contentType string, body []byte) {
 	}
 }
 
-// query runs a SELECT through clickhouseQuery (process_test.go) and returns
+// query runs a SELECT through clickhouseQuery (helpers_test.go) and returns
 // its rows as JSON objects.
 func query(t *testing.T, sql string) []map[string]any {
 	t.Helper()

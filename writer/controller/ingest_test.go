@@ -13,6 +13,7 @@ import (
 	clcwriter "github.com/metrico/cloki-config/config/writer"
 	"github.com/metrico/qryn/v5/writer/config"
 	"github.com/metrico/qryn/v5/writer/model"
+	"github.com/metrico/qryn/v5/writer/service"
 	"github.com/metrico/qryn/v5/writer/utils/helpers"
 	"github.com/metrico/qryn/v5/writer/utils/numbercache"
 	"github.com/metrico/qryn/v5/writer/utils/promise"
@@ -202,5 +203,43 @@ func TestIngestParsed_ErrorPath(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("IngestParsed did not return within timeout (possible deadlock)")
+	}
+}
+
+type failingSvc struct{ recorderSvc }
+
+func (f *failingSvc) Request(req helpers.SizeGetter, insertMode int) *promise.Promise[uint32] {
+	return promise.Fulfilled[uint32](errors.New("insert failed"), 0)
+}
+
+// OnInserted runs only when every insert of the request succeeded.
+func TestIngestParsed_OnInsertedOnlyAfterSuccess(t *testing.T) {
+	installFPCache(t, "n")
+	installConfig(t)
+	for _, fail := range []bool{false, true} {
+		called := false
+		parser := func(_ context.Context, _ numbercache.ICache[uint64]) chan *model.ParserResponse {
+			ch := make(chan *model.ParserResponse, 1)
+			ch <- &model.ParserResponse{
+				MetricSamplesRequest: &model.TimeSamplesData{Size: 1},
+				MetricSeriesRequest:  &model.TimeSamplesData{Size: 1},
+				OnInserted:           func() { called = true },
+			}
+			close(ch)
+			return ch
+		}
+		var series service.IInsertServiceV2 = &recorderSvc{}
+		if fail {
+			series = &failingSvc{}
+		}
+		err := IngestParsed(context.Background(), parser, InsertServices{
+			MetricStaging: &recorderSvc{}, MetricSeries: series, Node: "n",
+		})
+		if fail && (err == nil || called) {
+			t.Fatalf("failed insert: err %v, OnInserted called %v", err, called)
+		}
+		if !fail && (err != nil || !called) {
+			t.Fatalf("successful insert: err %v, OnInserted called %v", err, called)
+		}
 	}
 }

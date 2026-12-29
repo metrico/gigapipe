@@ -248,7 +248,7 @@ func TestRecordMetrics15sStartCountSkipsWithoutColumn(t *testing.T) {
 }
 
 func TestRecordMetrics15sStartCountSwapsTheMV(t *testing.T) {
-	for _, where := range []string{"", metrics15sFilter} {
+	for _, where := range []string{"", "WHERE samples.type != 2"} {
 		t.Run(fmt.Sprintf("where=%q", where), func(t *testing.T) {
 			const db = "ctrl_sc_swap"
 			conn := ctrlConn(t, db)
@@ -265,8 +265,8 @@ func TestRecordMetrics15sStartCountSwapsTheMV(t *testing.T) {
 			if !strings.Contains(create, "start_count") {
 				t.Fatalf("MV not swapped: %s", create)
 			}
-			if got := strings.Contains(create, metrics15sFilterCond); got != (where != "") {
-				t.Fatalf("metric filter %v, want %v", got, where != "")
+			if strings.Contains(create, "type != 2") {
+				t.Fatalf("MV keeps the metric filter: %s", create)
 			}
 			got := startCountMarker(t, conn, false)
 			if got < upgradeCutoff(0, before) {

@@ -36,7 +36,7 @@ func decodeLokiPush(t *testing.T, b []byte) (labels [][]string, msgs []string) {
 		t.Fatalf("proto.Unmarshal: %v", err)
 	}
 	dec := &logsProtoDec{ctx: &ParserCtx{bodyObject: req}}
-	dec.SetOnEntries(func(l [][]string, _ []int64, m []string, _ []float64, _ []uint8) error {
+	dec.SetOnEntries(func(l [][]string, _ []int64, m []string) error {
 		labels = append(labels, l...)
 		msgs = append(msgs, m...)
 		return nil

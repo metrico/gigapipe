@@ -20,7 +20,7 @@ import (
 
 // singleNodeScripts are the migration scripts applied to a single node; the
 // *_dist.sql ones only run on a cluster.
-var singleNodeScripts = []string{"log.sql", "traces.sql", "profiles.sql", "rules.sql"}
+var singleNodeScripts = []string{"log.sql", "metrics.sql", "traces.sql", "profiles.sql", "rules.sql"}
 
 var createStatement = regexp.MustCompile(`(?i)CREATE\s+(?:TABLE|MATERIALIZED\s+VIEW|VIEW)\s+(?:IF\s+NOT\s+EXISTS\s+)?\{\{\.DB\}\}\.(\w+)`)
 

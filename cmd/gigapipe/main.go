@@ -31,6 +31,7 @@ import (
 	"github.com/metrico/qryn/v5/shared/commonroutes"
 	"github.com/metrico/qryn/v5/shared/distconfig"
 	"github.com/metrico/qryn/v5/shared/envalias"
+	"github.com/metrico/qryn/v5/shared/metricretention"
 	"github.com/metrico/qryn/v5/view"
 	"github.com/metrico/qryn/v5/writer"
 	writergrpc "github.com/metrico/qryn/v5/writer/grpc"
@@ -154,6 +155,8 @@ func portCHEnv(cfg *clconfig.ClokiConfig) error {
 		}
 		cfg.Setting.DATABASE_DATA[0].TTLDays = days
 	}
+	cfg.Setting.DATABASE_DATA[0].MetricsRawDays = metricretention.EnvDays(os.Getenv, "GIGAPIPE_METRICS_RAW_DAYS", warn)
+	cfg.Setting.DATABASE_DATA[0].MetricsHourDays = metricretention.EnvDays(os.Getenv, "GIGAPIPE_METRICS_1H_DAYS", warn)
 
 	if os.Getenv("STORAGE_POLICY") != "" {
 		cfg.Setting.DATABASE_DATA[0].StoragePolicy = os.Getenv("STORAGE_POLICY")
@@ -269,17 +272,53 @@ func portEnv(cfg *clconfig.ClokiConfig) error {
 		}
 	}
 
-	cfg.Setting.ClokiReader.Compat_4_0_19, err = boolEnv("COMPAT_4_0_19")
-	if err != nil {
-		return err
-	}
+	portPatternEnv(cfg)
 
 	if os.Getenv("LOG_LEVEL") != "" {
 		cfg.Setting.LOG_SETTINGS.Level = os.Getenv("LOG_LEVEL")
 	}
 
+	// Maintenance reads METRICS_15S_TTL_DAYS itself; start-up only reports an invalid value.
+	metricretention.EnvDays(os.Getenv, "METRICS_15S_TTL_DAYS", warn)
+	for _, db := range cfg.Setting.DATABASE_DATA {
+		metricretention.Resolve(db.MetricsRawDays, db.MetricsHourDays, func(w string) {
+			warn(fmt.Sprintf("database %q: %s", db.Name, w))
+		})
+	}
 	return nil
 }
+
+// portPatternEnv applies the pattern extraction limits set in the environment.
+// An invalid value is reported through warn and leaves the configured value.
+func portPatternEnv(cfg *clconfig.ClokiConfig) {
+	// Longest log line in KB that takes part in pattern extraction, 0 for no limit.
+	if n, ok := intEnv("GIGAPIPE_LOG_PATTERN_MAX_LINE_KB", 0); ok {
+		cfg.Setting.DRILLDOWN_SETTINGS.LogPatternsMaxLineKB = n
+	}
+	// Log text in MB that may wait for pattern extraction.
+	if n, ok := intEnv("GIGAPIPE_LOG_PATTERN_QUEUE_MB", 1); ok {
+		cfg.Setting.DRILLDOWN_SETTINGS.LogPatternsQueueMB = n
+	}
+}
+
+// intEnv reads the environment variable name as a whole number of at least
+// minimum. ok is false when it is unset, or invalid, which is reported through
+// warn.
+func intEnv(name string, minimum int) (n int, ok bool) {
+	v := os.Getenv(name)
+	if v == "" {
+		return 0, false
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < minimum {
+		warn(fmt.Sprintf("%s: invalid value %q, want a whole number of at least %d; ignoring it", name, v, minimum))
+		return 0, false
+	}
+	return n, true
+}
+
+// warn reports a start-up configuration problem that does not stop start-up.
+var warn = func(w string) { fmt.Fprintln(os.Stderr, "warning:", w) }
 
 func main() {
 	// Before anything reads configuration: make the GIGAPIPE_ variables new

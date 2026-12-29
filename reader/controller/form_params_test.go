@@ -43,8 +43,8 @@ func TestFormParamsIgnoreUnknownKeys(t *testing.T) {
 		t.Fatalf("loki series: %+v, %v", series, err)
 	}
 
-	labels, err := getLabelsParams(postForm("/api/v1/labels", form))
-	if err != nil || len(labels.match) != 1 || labels.end.Unix() != 1700000600 {
+	labels, err := indexQuery(postForm("/api/v1/labels", form))
+	if err != nil || len(labels.Selectors) != 1 || labels.EndMs == nil || *labels.EndMs != 1700000600000 {
 		t.Fatalf("prom labels: %+v, %v", labels, err)
 	}
 }

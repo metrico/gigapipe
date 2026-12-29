@@ -7,6 +7,7 @@ import (
 
 	"github.com/metrico/qryn/v5/reader/logql/logql_transpiler/shared"
 	traceql_ir "github.com/metrico/qryn/v5/reader/traceql/traceql_ir"
+	"github.com/metrico/qryn/v5/reader/utils/regexmatch"
 	sql "github.com/metrico/qryn/v5/reader/utils/sql_select"
 )
 
@@ -401,7 +402,7 @@ func (m matchRe) String(ctx *sql.Ctx, options ...int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	strRe, err := sql.NewStringVal(m.re).String(ctx, options...)
+	strRe, err := sql.NewStringVal(regexmatch.AnchorLabelRegex(m.re)).String(ctx, options...)
 	if err != nil {
 		return "", err
 	}

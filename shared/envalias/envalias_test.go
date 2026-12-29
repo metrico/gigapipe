@@ -101,3 +101,21 @@ func TestNoWarningWhenAlreadyMigrated(t *testing.T) {
 		}
 	}
 }
+
+// TestRetiredSettingWarningStatesItsEffect covers settings nothing reads: the
+// warning says so and what stands in their place.
+func TestRetiredSettingWarningStatesItsEffect(t *testing.T) {
+	for name, want := range retired {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "false")
+			warnings := Apply()
+			idx := slices.IndexFunc(warnings, func(w string) bool { return strings.HasPrefix(w, name+" ") })
+			if idx < 0 {
+				t.Fatalf("no warning for %s, got %v", name, warnings)
+			}
+			if !strings.Contains(warnings[idx], "has no effect") || !strings.Contains(warnings[idx], want) {
+				t.Errorf("warning does not say %s has no effect and %q: %q", name, want, warnings[idx])
+			}
+		})
+	}
+}

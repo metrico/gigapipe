@@ -1,10 +1,8 @@
 package unmarshal
 
 import (
-	"slices"
 	"strings"
 
-	"github.com/metrico/qryn/v5/writer/model"
 	"github.com/metrico/qryn/v5/writer/utils/proto/logproto"
 	"google.golang.org/protobuf/proto"
 )
@@ -34,8 +32,7 @@ func (l *logsProtoDec) Decode() error {
 			// middle of a multi-byte character must not fail the whole push as a proto3 string.
 			msgs[i] = strings.ToValidUTF8(string(e.GetLine()), "\uFFFD")
 		}
-		err = l.onEntries(labels, tsns, msgs, make([]float64, len(stream.GetEntries())),
-			slices.Repeat([]uint8{model.SAMPLE_TYPE_LOG}, len(stream.GetEntries())))
+		err = l.onEntries(labels, tsns, msgs)
 		if err != nil {
 			return err
 		}

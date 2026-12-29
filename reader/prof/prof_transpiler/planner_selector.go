@@ -6,6 +6,7 @@ import (
 	"github.com/metrico/qryn/v5/reader/logql/logql_transpiler/clickhouse_planner"
 	"github.com/metrico/qryn/v5/reader/logql/logql_transpiler/shared"
 	"github.com/metrico/qryn/v5/reader/prof/prof_parser"
+	"github.com/metrico/qryn/v5/reader/utils/regexmatch"
 	sql "github.com/metrico/qryn/v5/reader/utils/sql_select"
 )
 
@@ -28,12 +29,15 @@ func (s *StreamSelectorPlanner) Process(ctx *shared.PlannerContext) (sql.ISelect
 	if len(matchers.globalMatchers) > 0 {
 		res = res.AndWhere(sql.And(matchers.globalMatchers...))
 	}
+	if len(matchers.kvMatchers) > clickhouse_planner.MaxBitSetClauses {
+		return nil, fmt.Errorf("at most %d label matchers are supported", clickhouse_planner.MaxBitSetClauses)
+	}
 	if len(matchers.kvMatchers) > 0 {
 		res = res.
 			AndWhere(sql.Or(matchers.kvMatchers...)).
 			AndHaving(sql.Eq(
 				clickhouse_planner.NewSqlBitSetAnd(matchers.kvMatchers),
-				sql.NewIntVal((1<<len(matchers.kvMatchers))-1)))
+				clickhouse_planner.NewBitMask(clickhouse_planner.AllBitsMask(len(matchers.kvMatchers)))))
 	}
 	return res, nil
 }
@@ -50,6 +54,9 @@ func (s *StreamSelectorPlanner) getMatchers() (*matchersResponse, error) {
 		_str, err := selector.Val.Unquote()
 		if err != nil {
 			return nil, err
+		}
+		if selector.Op == "=~" || selector.Op == "!~" {
+			_str = regexmatch.AnchorLabelRegex(_str)
 		}
 		var clause sql.SQLCondition
 		switch selector.Name {

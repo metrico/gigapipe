@@ -11,10 +11,10 @@ import (
 
 func TestMatchReEscapesTheRegex(t *testing.T) {
 	for _, tc := range []struct{ name, re, want string }{
-		{"trailing backslash", `\`, `match(val,'\\')`},
-		{"backslash before a quote", `\') OR 1=1 -- `, `match(val,'\\\') OR 1=1 -- ')`},
-		{"quote", `it's`, `match(val,'it\'s')`},
-		{"regex class", `^a\d+$`, `match(val,'^a\\d+$')`},
+		{"trailing backslash", `\`, `match(val,'(?s)^(?:\\)$')`},
+		{"backslash before a quote", `\') OR 1=1 -- `, `match(val,'(?s)^(?:\\\') OR 1=1 -- )$')`},
+		{"quote", `it's`, `match(val,'(?s)^(?:it\'s)$')`},
+		{"regex class", `^a\d+$`, `match(val,'(?s)^(?:^a\\d+$)$')`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := matchRe{field: sql.NewRawObject("val"), re: tc.re}.String(&sql.Ctx{})

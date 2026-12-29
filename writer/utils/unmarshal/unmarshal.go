@@ -14,48 +14,47 @@ import (
 	"github.com/go-faster/jx"
 	clcwriter "github.com/metrico/cloki-config/config/writer"
 	"github.com/metrico/qryn/v5/writer/config"
-	"github.com/metrico/qryn/v5/writer/model"
 	"github.com/metrico/qryn/v5/writer/utils/errors"
 	"github.com/metrico/qryn/v5/writer/utils/helputils"
 	"github.com/metrico/qryn/v5/writer/utils/helputils/cityhash102"
 	"github.com/metrico/qryn/v5/writer/utils/logger"
 )
 
+type lokiStream struct {
+	labels [][]string
+	tsNs   []int64
+	lines  []string
+	valTs  []int64
+	values []float64
+}
+
+// pushRequestDec decodes a Loki JSON push. An entry's line goes to the log
+// entry point and its value, if any, to the metric entry point.
 type pushRequestDec struct {
 	ctx       *ParserCtx
 	onEntries onEntriesHandler
-
-	Labels [][]string
-
-	TsNs   []int64
-	String []string
-	Value  []float64
-	Types  []uint8
+	metricSink
 }
 
 func (p *pushRequestDec) Decode() error {
-	p.TsNs = make([]int64, 0, 1000)
-	p.String = make([]string, 0, 1000)
-	p.Value = make([]float64, 0, 1000)
-	p.Labels = make([][]string, 0, 10)
-	p.Types = make([]uint8, 0, 1000)
-
 	d := jx.Decode(p.ctx.bodyReader, 64*1024)
 	return jsonParseError(d.Obj(func(d *jx.Decoder, key string) error {
 		switch key {
 		case "streams":
 			return d.Arr(func(d *jx.Decoder) error {
-				p.TsNs = p.TsNs[:0]
-				p.String = p.String[:0]
-				p.Value = p.Value[:0]
-				p.Labels = p.Labels[:0]
-				p.Types = p.Types[:0]
-
-				err := p.decodeStream(d)
-				if err != nil {
+				var s lokiStream
+				if err := p.decodeStream(d, &s); err != nil {
 					return err
 				}
-				return p.onEntries(p.Labels, p.TsNs, p.String, p.Value, p.Types)
+				if len(s.lines) > 0 {
+					if err := p.onEntries(s.labels, s.tsNs, s.lines); err != nil {
+						return err
+					}
+				}
+				if len(s.values) > 0 {
+					return p.onMetricSamples(s.labels, s.valTs, s.values, nil)
+				}
+				return nil
 			})
 		default:
 			d.Skip()
@@ -68,17 +67,21 @@ func (p *pushRequestDec) SetOnEntries(h onEntriesHandler) {
 	p.onEntries = h
 }
 
-func (p *pushRequestDec) decodeStream(d *jx.Decoder) error {
+func (p *pushRequestDec) decodeStream(d *jx.Decoder, s *lokiStream) error {
 	err := d.Obj(func(d *jx.Decoder, key string) error {
 		switch key {
 		case "stream":
-			return p.decodeStreamStream(d)
+			return p.decodeStreamStream(d, s)
 		case "labels":
-			return p.decodeStreamLabels(d)
+			return p.decodeStreamLabels(d, s)
 		case "values":
-			return p.decodeStreamValues(d)
+			return d.Arr(func(d *jx.Decoder) error {
+				return p.decodeStreamValue(d, s)
+			})
 		case "entries":
-			return p.decodeStreamEntries(d)
+			return d.Arr(func(d *jx.Decoder) error {
+				return p.decodeStreamEntry(d, s)
+			})
 		default:
 			d.Skip()
 		}
@@ -87,51 +90,58 @@ func (p *pushRequestDec) decodeStream(d *jx.Decoder) error {
 	return err
 }
 
-func (p *pushRequestDec) decodeStreamStream(d *jx.Decoder) error {
+func (p *pushRequestDec) decodeStreamStream(d *jx.Decoder, s *lokiStream) error {
 	err := d.Obj(func(d *jx.Decoder, key string) error {
 		val, err := d.Str()
 		if err != nil {
 			return errors.NewUnmarshalError(err)
 		}
-		p.Labels = append(p.Labels, []string{key, val})
+		s.labels = append(s.labels, []string{key, val})
 		return nil
 	})
 	if err != nil {
 		return errors.NewUnmarshalError(err)
 	}
 
-	p.Labels = sanitizeLabels(p.Labels)
+	s.labels = sanitizeLabels(s.labels)
 
 	return nil
 }
 
-func (p *pushRequestDec) decodeStreamLabels(d *jx.Decoder) error {
+func (p *pushRequestDec) decodeStreamLabels(d *jx.Decoder, s *lokiStream) error {
 	labelsBytes, err := d.StrBytes()
 	if err != nil {
 		return errors.NewUnmarshalError(err)
 	}
-	p.Labels, err = parseLabelsLokiFormat(labelsBytes, p.Labels)
+	s.labels, err = parseLabelsLokiFormat(labelsBytes, s.labels)
 	if err != nil {
 		return errors.NewUnmarshalError(err)
 	}
-	p.Labels = sanitizeLabels(p.Labels)
+	s.labels = sanitizeLabels(s.labels)
 	return err
 }
 
-func (p *pushRequestDec) decodeStreamValues(d *jx.Decoder) error {
-	return d.Arr(func(d *jx.Decoder) error {
-		return p.decodeStreamValue(d)
-	})
+// addEntry records an entry's line, if it has one, and its value, if it has
+// one, at the entry's millisecond. Callers treat a row without a value as a line.
+func (s *lokiStream) addEntry(tsNs int64, line string, hasLine bool, value float64, hasValue bool) {
+	if hasLine {
+		s.tsNs = append(s.tsNs, tsNs)
+		s.lines = append(s.lines, line)
+	}
+	if hasValue {
+		s.valTs = append(s.valTs, tsNs/int64(time.Millisecond))
+		s.values = append(s.values, value)
+	}
 }
 
-func (p *pushRequestDec) decodeStreamValue(d *jx.Decoder) error {
+func (p *pushRequestDec) decodeStreamValue(d *jx.Decoder, s *lokiStream) error {
 	j := -1
 	var (
-		tsNs int64
-		str  string
-		val  float64
-		err  error
-		tp   uint8
+		tsNs              int64
+		str               string
+		val               float64
+		hasLine, hasValue bool
+		err               error
 	)
 	err = d.Arr(func(d *jx.Decoder) error {
 		j++
@@ -144,62 +154,39 @@ func (p *pushRequestDec) decodeStreamValue(d *jx.Decoder) error {
 			tsNs, err = strconv.ParseInt(strTsNs, 10, 64)
 			return err
 		case 1:
+			hasLine = true
 			str, err = d.Str()
-			tp |= model.SAMPLE_TYPE_LOG
 			return err
 		case 2:
 			if d.Next() != jx.Number {
 				return d.Skip()
 			}
+			hasValue = true
 			val, err = d.Float64()
-			tp |= model.SAMPLE_TYPE_METRIC
 			return err
 		default:
 			d.Skip()
 		}
 		return nil
 	})
-
-	if tp == 3 {
-		tp = 0
-	}
-
 	if err != nil {
 		return errors.NewUnmarshalError(err)
 	}
 
-	p.TsNs = append(p.TsNs, tsNs)
-	p.String = append(p.String, str)
-	p.Value = append(p.Value, val)
-	p.Types = append(p.Types, tp)
-
+	s.addEntry(tsNs, str, hasLine || !hasValue, val, hasValue)
 	return nil
 }
 
-func (p *pushRequestDec) decodeStreamEntries(d *jx.Decoder) error {
-	return d.Arr(func(d *jx.Decoder) error {
-		return p.decodeStreamEntry(d)
-	})
-}
-
-func (p *pushRequestDec) decodeStreamEntry(d *jx.Decoder) error {
+func (p *pushRequestDec) decodeStreamEntry(d *jx.Decoder, s *lokiStream) error {
 	var (
-		tsNs int64
-		str  string
-		val  float64
-		err  error
-		tp   uint8
+		tsNs              int64
+		str               string
+		val               float64
+		hasLine, hasValue bool
 	)
-	err = d.Obj(func(d *jx.Decoder, key string) error {
+	err := d.Obj(func(d *jx.Decoder, key string) error {
 		switch key {
-		case "ts":
-			bTs, err := d.StrBytes()
-			if err != nil {
-				return err
-			}
-			tsNs, err = parseTime(bTs)
-			return err
-		case "timestamp":
+		case "ts", "timestamp":
 			bTs, err := d.StrBytes()
 			if err != nil {
 				return err
@@ -207,12 +194,14 @@ func (p *pushRequestDec) decodeStreamEntry(d *jx.Decoder) error {
 			tsNs, err = parseTime(bTs)
 			return err
 		case "line":
+			var err error
+			hasLine = true
 			str, err = d.Str()
-			tp |= model.SAMPLE_TYPE_LOG
 			return err
 		case "value":
+			var err error
+			hasValue = true
 			val, err = d.Float64()
-			tp |= model.SAMPLE_TYPE_METRIC
 			return err
 		default:
 			return d.Skip()
@@ -222,17 +211,7 @@ func (p *pushRequestDec) decodeStreamEntry(d *jx.Decoder) error {
 		return errors.NewUnmarshalError(err)
 	}
 
-	if tp == 3 {
-		tp = 0
-	}
-
-	p.TsNs = append(p.TsNs, tsNs)
-	p.String = append(p.String, str)
-	p.Value = append(p.Value, val)
-	p.Types = append(p.Types, tp)
-	if err != nil {
-		return errors.NewUnmarshalError(err)
-	}
+	s.addEntry(tsNs, str, hasLine || !hasValue, val, hasValue)
 	return nil
 }
 

@@ -1,0 +1,167 @@
+package service
+
+import (
+	"context"
+	"database/sql/driver"
+	"errors"
+	"math"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/metrico/qryn/v5/reader/model"
+	"github.com/metrico/qryn/v5/reader/promql/promql_parser"
+	"github.com/metrico/qryn/v5/reader/utils/fakeclickhouse"
+	"github.com/prometheus/prometheus/model/labels"
+	"github.com/prometheus/prometheus/storage"
+	"github.com/prometheus/prometheus/tsdb/chunkenc"
+)
+
+const staleMarkerBits = 0x7ff0000000000002
+
+type point struct {
+	ts   int64
+	bits uint64
+}
+
+// metricStack answers the series read with series and every other read with samples.
+func metricStack(series, samples [][]driver.Value) fakeclickhouse.Handler {
+	return func(query string) (fakeclickhouse.Result, error) {
+		if !strings.HasPrefix(query, "SELECT fingerprint, any(labels)") {
+			return fakeclickhouse.Result{Columns: []string{"fingerprint", "timestamp", "value"}, Rows: samples}, nil
+		}
+		return fakeclickhouse.Result{Columns: []string{"fingerprint", "label_set"}, Rows: series}, nil
+	}
+}
+
+func parse(t *testing.T, query string) *promql_parser.Expr {
+	t.Helper()
+	expr, err := promql_parser.Parse(query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return expr
+}
+
+// selectSeries runs the querier's Select and returns each series' points by label set.
+// selectSeries runs the querier's Select and returns each series' points by label set.
+func selectSeries(t *testing.T, db *fakeclickhouse.DB, expr *promql_parser.Expr, hints *storage.SelectHints,
+	matchers ...*labels.Matcher) map[string][]point {
+	t.Helper()
+	queryable := (&CLokiQueriable{ServiceData: model.ServiceData{Session: db}}).
+		SetOidAndDB(context.Background(), expr)
+	querier, err := queryable.Querier(hints.Start, hints.End)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := querier.Select(context.Background(), true, hints, matchers...)
+	res := map[string][]point{}
+	for set.Next() {
+		s := set.At()
+		var pts []point
+		it := s.Iterator(nil)
+		for it.Next() == chunkenc.ValFloat {
+			ts, v := it.At()
+			pts = append(pts, point{ts, math.Float64bits(v)})
+		}
+		res[s.Labels().String()] = pts
+	}
+	if err := set.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func ms(v int64) time.Time { return time.UnixMilli(v).UTC() }
+
+func TestSelectReadsRawSamplesOfTheSelectedSeries(t *testing.T) {
+	stale := math.Float64frombits(staleMarkerBits)
+	db := fakeclickhouse.New(metricStack(
+		[][]driver.Value{
+			{uint64(1), map[string]string{"__name__": "x", "job": "probe"}},
+			{uint64(2), map[string]string{"__name__": "x", "job": "other"}},
+		},
+		[][]driver.Value{
+			{uint64(1), ms(15000), 1.0},
+			{uint64(1), ms(30000), stale},
+			{uint64(1), ms(45000), 2.0},
+			{uint64(1), ms(45000), 3.0},
+			{uint64(2), ms(15000), 7.0},
+		}))
+	got := selectSeries(t, db, parse(t, "x"), &storage.SelectHints{Start: 1000, End: 60000, Step: 15000},
+		labels.MustNewMatcher(labels.MatchEqual, "__name__", "x"))
+
+	want := map[string][]point{
+		`{__name__="x", job="probe"}`: {{15000, math.Float64bits(1)}, {30000, staleMarkerBits}, {45000, math.Float64bits(2)}},
+		`{__name__="x", job="other"}`: {{15000, math.Float64bits(7)}},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d series %v, want %d", len(got), got, len(want))
+	}
+	for lbls, pts := range want {
+		if g := got[lbls]; !equalPoints(g, pts) {
+			t.Errorf("%s: got %v, want %v", lbls, g, pts)
+		}
+	}
+	queries := db.Queries()
+	if len(queries) != 2 {
+		t.Fatalf("queries = %q", queries)
+	}
+	for _, want := range []string{"WHERE (name = 'x')", "timestamp > fromUnixTimestamp64Milli(999)",
+		"timestamp <= fromUnixTimestamp64Milli(60000)"} {
+		if !strings.Contains(queries[1], want) {
+			t.Errorf("raw read %q lacks %q", queries[1], want)
+		}
+	}
+}
+
+func equalPoints(a, b []point) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func TestSelectStopsWhenTheEngineCancelsTheQuery(t *testing.T) {
+	db := fakeclickhouse.New(metricStack(
+		[][]driver.Value{{uint64(1), map[string]string{"__name__": "x"}}},
+		[][]driver.Value{{uint64(1), ms(15000), 1.0}}))
+	queryable := (&CLokiQueriable{ServiceData: model.ServiceData{Session: db}}).
+		SetOidAndDB(context.Background(), parse(t, "x"))
+	querier, err := queryable.Querier(0, 60000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	set := querier.Select(ctx, true, &storage.SelectHints{Start: 0, End: 60000},
+		labels.MustNewMatcher(labels.MatchEqual, "__name__", "x"))
+	if set.Next() || !errors.Is(set.Err(), context.Canceled) {
+		t.Fatalf("Select under a cancelled context: err = %v", set.Err())
+	}
+	if q := db.Queries(); len(q) != 0 {
+		t.Fatalf("queries reached ClickHouse: %q", q)
+	}
+}
+
+// substituteRows answers a pushdown with points (fingerprint, t_ms, value) and its labels query
+// with lbls (fingerprint, labels).
+
+func TestSelectOnAClusterReadsTheDistributedTables(t *testing.T) {
+	db := fakeclickhouse.New(metricStack(
+		[][]driver.Value{{uint64(1), map[string]string{"__name__": "x"}}},
+		[][]driver.Value{{uint64(1), ms(15000), 1.0}}))
+	db.ClusterName = "c1"
+	selectSeries(t, db, parse(t, "x"), &storage.SelectHints{Start: 1000, End: 60000, Step: 15000},
+		labels.MustNewMatcher(labels.MatchEqual, "__name__", "x"))
+	queries := db.Queries()
+	if len(queries) != 2 || !strings.Contains(queries[0], "FROM metric_series_dist ") ||
+		!strings.Contains(queries[1], "FROM metric_samples_dist ") {
+		t.Fatalf("queries = %q", queries)
+	}
+}

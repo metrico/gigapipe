@@ -46,13 +46,44 @@ func sortedInt32Keys(m map[int32]struct{}) []int32 {
 	return out
 }
 
-// buildRemap maps each old index (in ascending order) to its new compact index.
-func buildRemap(keys []int32) map[int32]int32 {
+// buildRemap numbers the referenced entries of one dictionary table from 1:
+// index 0 of every table is its zero value, which OTLP profiles reserve as
+// "not set". A reference to a source entry 0 that is the zero value keeps index
+// 0; a source entry 0 that holds data (a producer predating the rule) gets its
+// own index like any other entry. It returns the remap and the source indices
+// to copy, in order, after the zero entry.
+func buildRemap(keys []int32, srcZeroAt0 bool) (map[int32]int32, []int32) {
 	r := make(map[int32]int32, len(keys))
-	for newI, oldI := range keys {
-		r[oldI] = int32(newI)
+	if len(keys) > 0 && keys[0] == 0 && srcZeroAt0 {
+		r[0] = 0
+		keys = keys[1:]
 	}
-	return r
+	for i, oldI := range keys {
+		r[oldI] = int32(i + 1)
+	}
+	return r, keys
+}
+
+// Zero-value checks for entry 0 of each dictionary table.
+func isZeroFunction(f pprofile.Function) bool {
+	return f.NameStrindex() == 0 && f.SystemNameStrindex() == 0 && f.FilenameStrindex() == 0 && f.StartLine() == 0
+}
+
+func isZeroMapping(m pprofile.Mapping) bool {
+	return m.MemoryStart() == 0 && m.MemoryLimit() == 0 && m.FileOffset() == 0 &&
+		m.FilenameStrindex() == 0 && m.AttributeIndices().Len() == 0
+}
+
+func isZeroLocation(l pprofile.Location) bool {
+	return l.MappingIndex() == 0 && l.Address() == 0 && l.Lines().Len() == 0 && l.AttributeIndices().Len() == 0
+}
+
+func isZeroAttribute(a pprofile.KeyValueAndUnit) bool {
+	return a.KeyStrindex() == 0 && a.UnitStrindex() == 0 && a.Value().Type() == pcommon.ValueTypeEmpty
+}
+
+func isZeroLink(l pprofile.Link) bool {
+	return l.TraceID().IsEmpty() && l.SpanID().IsEmpty()
 }
 
 // sliceOTLPProfile builds a standalone ExportRequest carrying exactly one profile
@@ -152,29 +183,19 @@ func sliceOTLPProfile(p pprofile.Profile, dict pprofile.ProfilesDictionary) ([]b
 		addStr(a.UnitStrindex())
 	}
 
-	strKeys := sortedInt32Keys(refStr)
-	funcKeys := sortedInt32Keys(refFunc)
-	locKeys := sortedInt32Keys(refLoc)
-	mapKeys := sortedInt32Keys(refMap)
-	stackKeys := sortedInt32Keys(refStack)
-	attrKeys := sortedInt32Keys(refAttr)
-	linkKeys := sortedInt32Keys(refLink)
+	remapStr, strKeys := buildRemap(sortedInt32Keys(refStr), srcStr.Len() > 0 && srcStr.At(0) == "")
+	remapFunc, funcKeys := buildRemap(sortedInt32Keys(refFunc), srcFunc.Len() > 0 && isZeroFunction(srcFunc.At(0)))
+	remapLoc, locKeys := buildRemap(sortedInt32Keys(refLoc), srcLoc.Len() > 0 && isZeroLocation(srcLoc.At(0)))
+	remapMap, mapKeys := buildRemap(sortedInt32Keys(refMap), srcMap.Len() > 0 && isZeroMapping(srcMap.At(0)))
+	remapStack, stackKeys := buildRemap(sortedInt32Keys(refStack), srcStack.Len() > 0 && srcStack.At(0).LocationIndices().Len() == 0)
+	remapAttr, attrKeys := buildRemap(sortedInt32Keys(refAttr), srcAttr.Len() > 0 && isZeroAttribute(srcAttr.At(0)))
+	remapLink, linkKeys := buildRemap(sortedInt32Keys(refLink), srcLink.Len() > 0 && isZeroLink(srcLink.At(0)))
 
-	remapStr := buildRemap(strKeys)
-	remapFunc := buildRemap(funcKeys)
-	remapLoc := buildRemap(locKeys)
-	remapMap := buildRemap(mapKeys)
-	remapStack := buildRemap(stackKeys)
-	remapAttr := buildRemap(attrKeys)
-	remapLink := buildRemap(linkKeys)
-
-	// remapIdx returns the new index for old, preserving unset/negative or any
-	// index outside the referenced set (e.g. -1) as-is.
+	// remapIdx returns the new index for old. An index outside its source table
+	// (negative or past the end) references nothing and becomes 0, "not set",
+	// so the slice never holds an index outside its own tables.
 	remapIdx := func(old int32, remap map[int32]int32) int32 {
-		if nv, ok := remap[old]; ok {
-			return nv
-		}
-		return old
+		return remap[old]
 	}
 	remapIdxSlice := func(s pcommon.Int32Slice, remap map[int32]int32) []int32 {
 		out := make([]int32, 0, s.Len())
@@ -189,7 +210,16 @@ func sliceOTLPProfile(p pprofile.Profile, dict pprofile.ProfilesDictionary) ([]b
 	out := pprofile.NewProfiles()
 	dst := out.Dictionary()
 
+	// Every table starts with its zero value at index 0.
 	dstStr := dst.StringTable()
+	dstStr.Append("")
+	dst.FunctionTable().AppendEmpty()
+	dst.MappingTable().AppendEmpty()
+	dst.LocationTable().AppendEmpty()
+	dst.StackTable().AppendEmpty()
+	dst.AttributeTable().AppendEmpty()
+	dst.LinkTable().AppendEmpty()
+
 	for _, old := range strKeys {
 		dstStr.Append(srcStr.At(int(old)))
 	}

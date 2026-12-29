@@ -24,7 +24,7 @@ import (
 	"time"
 )
 
-var distributedScripts = []string{"log_dist.sql", "traces_dist.sql", "profiles_dist.sql", "rules_dist.sql"}
+var distributedScripts = []string{"log_dist.sql", "traces_dist.sql", "profiles_dist.sql", "rules_dist.sql", "metrics_dist.sql"}
 
 func TestSchemaMigrationsCluster(t *testing.T) {
 	cluster := envOr("CLICKHOUSE_CLUSTER", "test_cluster_two_shards")
