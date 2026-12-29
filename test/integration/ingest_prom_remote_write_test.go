@@ -199,8 +199,8 @@ func assertSeedMetricsStored(t *testing.T, run string, series []seed.MetricSerie
 			t.Errorf("%v: %s rows\n got %v\nwant %v", labels, metricSamplesTable, got, want)
 		}
 
-		rollup := query(t, fmt.Sprintf("SELECT toString(sum(count)) AS r_count, toString(sumKahanIfMerge(sum)) AS r_sum, toString(minIfMerge(min)) AS r_min, "+
-			"toString(maxIfMerge(max)) AS r_max, toString(maxIfMerge(last).2) AS r_last FROM %s WHERE fingerprint = %s",
+		rollup := query(t, fmt.Sprintf("SELECT toString(sum(count)) AS r_count, toString(sumKahanIfMerge(sum)) AS r_sum, toString(argMinIfMerge(min).2) AS r_min, "+
+			"toString(argMaxIfMerge(max).2) AS r_max, toString(maxIfMerge(last).2) AS r_last FROM %s WHERE fingerprint = %s",
 			table(metricsRollupTable), fp))
 		wantRollup := fmt.Sprintf("count %d, sum %s, min %s, max %s, last %s", len(s.Samples),
 			formatFloat(sum), formatFloat(minV), formatFloat(maxV), formatFloat(s.Samples[len(s.Samples)-1].Value))
