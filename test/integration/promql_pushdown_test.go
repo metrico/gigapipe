@@ -41,14 +41,14 @@ func gaugeSamples(t0 int64) []*prompb.Sample {
 
 // writeProbe remote-writes the probe counter {job="probe"} and a gauge {job="probe",
 // instance="b"} under a fresh name, and waits until both are readable. Its t0 lies off the
-// 5m grid, so no query on a one-minute grid is an aligned read.
+// five-minute grid, so no query on a one-minute grid is an aligned read.
 func writeProbe(t *testing.T) (string, int64) {
 	t.Helper()
-	return writeProbeAt(t, offFiveMinuteGrid())
+	return writeProbeAt(t, offGridT0())
 }
 
-// offFiveMinuteGrid is a t0 about two hours back, one minute off the 5m grid.
-func offFiveMinuteGrid() int64 {
+// offGridT0 is a t0 about two hours back, one minute off the five-minute grid.
+func offGridT0() int64 {
 	return time.Now().Add(-2 * time.Hour).Truncate(5 * time.Minute).Add(time.Minute).UnixMilli()
 }
 

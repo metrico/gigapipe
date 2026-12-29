@@ -155,6 +155,8 @@ func portCHEnv(cfg *clconfig.ClokiConfig) error {
 		}
 		cfg.Setting.DATABASE_DATA[0].TTLDays = days
 	}
+	cfg.Setting.DATABASE_DATA[0].MetricsRawDays = metricretention.EnvDays(os.Getenv, "GIGAPIPE_METRICS_RAW_DAYS", warn)
+	cfg.Setting.DATABASE_DATA[0].MetricsHourDays = metricretention.EnvDays(os.Getenv, "GIGAPIPE_METRICS_1H_DAYS", warn)
 
 	if os.Getenv("STORAGE_POLICY") != "" {
 		cfg.Setting.DATABASE_DATA[0].StoragePolicy = os.Getenv("STORAGE_POLICY")
@@ -274,13 +276,13 @@ func portEnv(cfg *clconfig.ClokiConfig) error {
 		cfg.Setting.LOG_SETTINGS.Level = os.Getenv("LOG_LEVEL")
 	}
 
-	metricSettings := metricretention.FromEnv(os.Getenv, warn)
+	// Maintenance reads METRICS_15S_TTL_DAYS itself; start-up only reports an invalid value.
+	metricretention.EnvDays(os.Getenv, "METRICS_15S_TTL_DAYS", warn)
 	for _, db := range cfg.Setting.DATABASE_DATA {
-		metricSettings.Tiers(db.TTLDays, func(w string) {
-			warn(fmt.Sprintf("database %q (ttl_days %d): %s", db.Name, db.TTLDays, w))
+		metricretention.Resolve(db.MetricsRawDays, db.MetricsHourDays, func(w string) {
+			warn(fmt.Sprintf("database %q: %s", db.Name, w))
 		})
 	}
-	metricretention.Configure(metricSettings)
 	return nil
 }
 

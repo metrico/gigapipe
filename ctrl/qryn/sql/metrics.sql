@@ -51,28 +51,6 @@ CREATE TABLE IF NOT EXISTS {{.DB}}.metric_samples_in {{.OnCluster}} (
 CREATE MATERIALIZED VIEW IF NOT EXISTS {{.DB}}.metric_samples_mv {{.OnCluster}} TO {{.DB}}.metric_samples AS
 SELECT fingerprint, timestamp, value FROM {{.DB}}.metric_samples_in;
 
-CREATE TABLE IF NOT EXISTS {{.DB}}.metrics_5m {{.OnCluster}} (
-  fingerprint UInt64,
-  bucket      DateTime64(3) CODEC(Delta, ZSTD(1)),
-  first       AggregateFunction(minIf, Tuple(timestamp DateTime64(3), value Float64), UInt8),
-  last        AggregateFunction(maxIf, Tuple(timestamp DateTime64(3), value Float64), UInt8),
-  count       SimpleAggregateFunction(sum, UInt64),
-  sum         AggregateFunction(sumKahanIf, Float64, UInt8),
-  sum_plain   SimpleAggregateFunction(sum, Float64),
-  var         AggregateFunction(varPopStableIf, Float64, UInt8),
-  min         AggregateFunction(minIf, Float64, UInt8),
-  max         AggregateFunction(maxIf, Float64, UInt8),
-  resets      SimpleAggregateFunction(sum, UInt64),
-  reset_drop  SimpleAggregateFunction(sum, Float64),
-  changes     SimpleAggregateFunction(sum, UInt64),
-  stale_at    SimpleAggregateFunction(max, DateTime64(3))
-) ENGINE = {{.AggregatingMergeTree}}
-PARTITION BY toDate(bucket)
-ORDER BY (fingerprint, bucket) {{.CREATE_SETTINGS}};
-
-CREATE MATERIALIZED VIEW IF NOT EXISTS {{.DB}}.metrics_5m_mv {{.OnCluster}} TO {{.DB}}.metrics_5m AS
-{{.METRICS_5M_SELECT}};
-
 CREATE TABLE IF NOT EXISTS {{.DB}}.metrics_1h {{.OnCluster}} (
   fingerprint UInt64,
   bucket      DateTime64(3) CODEC(Delta, ZSTD(1)),

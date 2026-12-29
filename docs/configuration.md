@@ -37,7 +37,7 @@ With `CLUSTER_NAME` set, every metric table has a `Distributed` table over it, n
 |---|---|---|
 | `metric_samples_in` (staging, stores nothing) | `metric_samples_in_dist` | `fingerprint` |
 | `metric_samples` | `metric_samples_dist` | `fingerprint` |
-| `metrics_5m`, `metrics_1h` | `metrics_5m_dist`, `metrics_1h_dist` | `fingerprint` |
+| `metrics_1h` | `metrics_1h_dist` | `fingerprint` |
 | `metric_series` | `metric_series_dist` | `fingerprint` |
 | `metric_exemplars` | `metric_exemplars_dist` | `fingerprint` |
 | `metric_metadata` | `metric_metadata_dist` | `cityHash64(name)` |
@@ -101,19 +101,17 @@ Variables that are not Gigapipe-specific — `CLICKHOUSE_*`, `PORT`, `HOST`,
 
 ### Metric retention tiers
 
-Metric samples are kept in three retention tiers, each a table with its own lifetime in whole days:
+Metric samples are kept in two retention tiers, each a table with its own lifetime in whole days. Each database sets its lifetimes in its `database_data` entry; without a config file, the environment variables set them for the one database:
 
-| Tier | Table | Resolution | Setting | Default |
-|---|---|---|---|---|
-| raw | `metric_samples` | as received | `GIGAPIPE_METRICS_RAW_DAYS` | `SAMPLES_DAYS` |
-| 5m | `metrics_5m` | 5 minutes | `GIGAPIPE_METRICS_5M_DAYS` | the larger of `30` and the raw tier's days |
-| 1h | `metrics_1h` | 1 hour | `GIGAPIPE_METRICS_1H_DAYS` | the larger of `90` and the 5m tier's days |
+| Tier | Table | Resolution | Config key | Environment variable | Default |
+|---|---|---|---|---|---|
+| raw | `metric_samples` | as received | `metrics_raw_days` | `GIGAPIPE_METRICS_RAW_DAYS` | `30` |
+| 1h | `metrics_1h` | 1 hour | `metrics_1h_days` | `GIGAPIPE_METRICS_1H_DAYS` | the larger of `90` and the raw tier's days |
 
-- **`GIGAPIPE_METRICS_RAW_DAYS`** - Lifetime in days of raw metric samples and their exemplars (default: `SAMPLES_DAYS`, or the database's `ttl_days` in a config file)
-- **`GIGAPIPE_METRICS_5M_DAYS`** - Lifetime in days of the 5-minute tier (default: the larger of `30` and the raw tier's days)
-- **`GIGAPIPE_METRICS_1H_DAYS`** - Lifetime in days of the 1-hour tier (default: the larger of `90` and the 5m tier's days). The series index lives as long as this tier, so every stored bucket keeps its labels.
+- **`metrics_raw_days`** / **`GIGAPIPE_METRICS_RAW_DAYS`** - Lifetime in days of raw metric samples and their exemplars, independent of `SAMPLES_DAYS` and `ttl_days`.
+- **`metrics_1h_days`** / **`GIGAPIPE_METRICS_1H_DAYS`** - Lifetime in days of the 1-hour tier. The series index lives as long as this tier, so every stored bucket keeps its labels.
 
-Each value must be a positive whole number of days, and a coarser tier must live at least as long as a finer one: raw ≤ 5m ≤ 1h. A default follows the finer tier up, so only values that are set can break the rule. Neither problem stops start-up: a value that is not a positive whole number logs a warning naming the variable and the value, and the default applies; a coarser tier set shorter than a finer one logs a warning and takes the finer tier's lifetime. Every tier is always written; to keep no long history, give the coarser tiers the same lifetime as raw.
+Each value must be a positive whole number of days, and the 1h tier must live at least as long as raw. An unset 1h lifetime follows raw up, so only values that are set can break the rule. Neither problem stops start-up: an environment variable that is not a positive whole number logs a warning naming the variable and the value, and the default applies; a 1h lifetime set shorter than raw logs a warning naming the database and takes raw's lifetime. Both tiers are always written; to keep no long history, give the 1h tier the same lifetime as raw.
 
 The lifetimes, the `STORAGE_POLICY` and the move-to-disk rules of the retention policy are applied to the metric tables each time start-up initializes the database (every start in `all`, `writer` and `init_only` mode unless `OMIT_CREATE_TABLES` is set), as they are to the other tables.
 
@@ -376,7 +374,7 @@ SETTINGS skip_unavailable_shards = 1;
 
 `skip_unavailable_shards=1` ensures queries continue even if some shards are temporarily unavailable.
 
-Metrics are read the same way: `metric_samples`, `metrics_5m`, `metrics_1h`, `metric_series`, `metric_exemplars`, `metric_metadata` and `metric_label_names` each need a table with the read suffix, sharded by the keys listed in [Metrics on a cluster](#metrics-on-a-cluster).
+Metrics are read the same way: `metric_samples`, `metrics_1h`, `metric_series`, `metric_exemplars`, `metric_metadata` and `metric_label_names` each need a table with the read suffix, sharded by the keys listed in [Metrics on a cluster](#metrics-on-a-cluster).
 
 ### Backward Compatibility
 

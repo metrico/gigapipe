@@ -42,8 +42,6 @@ func init() {
 	tableNames["metric_exemplars_dist"] = "metric_exemplars_dist"
 	tableNames["metric_samples"] = "metric_samples"
 	tableNames["metric_samples_dist"] = "metric_samples_dist"
-	tableNames["metrics_5m"] = "metrics_5m"
-	tableNames["metrics_5m_dist"] = "metrics_5m_dist"
 	tableNames["metrics_1h"] = "metrics_1h"
 	tableNames["metrics_1h_dist"] = "metrics_1h_dist"
 	tableNames["profiles_series"] = "profiles_series"
@@ -73,7 +71,6 @@ func InitDistTableNames() {
 	tableNames["metric_label_names_dist"] = "metric_label_names" + suffix
 	tableNames["metric_exemplars_dist"] = "metric_exemplars" + suffix
 	tableNames["metric_samples_dist"] = "metric_samples" + suffix
-	tableNames["metrics_5m_dist"] = "metrics_5m" + suffix
 	tableNames["metrics_1h_dist"] = "metrics_1h" + suffix
 }
 

@@ -141,14 +141,14 @@ func rotateDB(dbObject *config.ClokiBaseDataBase) error {
 		dbObject.StoragePolicy, logger.Logger)
 }
 
-// tierLifetimes is the tier lifetimes of dbObject under the configured metric retention settings.
+// tierLifetimes is the tier lifetimes of dbObject from its metric lifetime settings.
 func tierLifetimes(dbObject *config.ClokiBaseDataBase) metricretention.Tiers {
-	return metricretention.Configured().Tiers(dbObject.TTLDays, nil)
+	return metricretention.Resolve(dbObject.MetricsRawDays, dbObject.MetricsHourDays, nil)
 }
 
 // rollupTTLDays is the lifetime of metrics_15s: METRICS_15S_TTL_DAYS, else the database's TTL.
 func rollupTTLDays(dbObject *config.ClokiBaseDataBase) int {
-	return metricretention.Configured().Rollup(dbObject.TTLDays)
+	return metricretention.RollupDays(os.Getenv, dbObject.TTLDays)
 }
 
 func effectivePort(db *config.ClokiBaseDataBase) uint32 {

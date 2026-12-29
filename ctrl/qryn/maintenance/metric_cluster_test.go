@@ -15,7 +15,6 @@ var metricWrappers = map[string]string{
 	"metric_samples":     "fingerprint",
 	"metric_series":      "fingerprint",
 	"metric_exemplars":   "fingerprint",
-	"metrics_5m":         "fingerprint",
 	"metrics_1h":         "fingerprint",
 	"metric_metadata":    "cityHash64(name)",
 	"metric_label_names": "rand()",

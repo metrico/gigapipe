@@ -107,23 +107,6 @@ CREATE TABLE IF NOT EXISTS {{.DB}}.metric_metadata{{.READ_SUFFIX}} {{.OnCluster}
   updated_at DateTime64(3)
 ) ENGINE = Distributed('{{.READ_CLUSTER}}', '{{.DB}}', 'metric_metadata', cityHash64(name)) SETTINGS skip_unavailable_shards = 1;
 
-CREATE TABLE IF NOT EXISTS {{.DB}}.metrics_5m{{.READ_SUFFIX}} {{.OnCluster}} (
-  fingerprint UInt64,
-  bucket      DateTime64(3),
-  first       AggregateFunction(minIf, Tuple(timestamp DateTime64(3), value Float64), UInt8),
-  last        AggregateFunction(maxIf, Tuple(timestamp DateTime64(3), value Float64), UInt8),
-  count       SimpleAggregateFunction(sum, UInt64),
-  sum         AggregateFunction(sumKahanIf, Float64, UInt8),
-  sum_plain   SimpleAggregateFunction(sum, Float64),
-  var         AggregateFunction(varPopStableIf, Float64, UInt8),
-  min         AggregateFunction(minIf, Float64, UInt8),
-  max         AggregateFunction(maxIf, Float64, UInt8),
-  resets      SimpleAggregateFunction(sum, UInt64),
-  reset_drop  SimpleAggregateFunction(sum, Float64),
-  changes     SimpleAggregateFunction(sum, UInt64),
-  stale_at    SimpleAggregateFunction(max, DateTime64(3))
-) ENGINE = Distributed('{{.READ_CLUSTER}}', '{{.DB}}', 'metrics_5m', fingerprint) SETTINGS skip_unavailable_shards = 1;
-
 CREATE TABLE IF NOT EXISTS {{.DB}}.metrics_1h{{.READ_SUFFIX}} {{.OnCluster}} (
   fingerprint UInt64,
   bucket      DateTime64(3),

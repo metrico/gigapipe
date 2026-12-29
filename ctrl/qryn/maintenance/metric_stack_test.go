@@ -10,7 +10,7 @@ import (
 	"github.com/metrico/qryn/v5/shared/metricretention"
 )
 
-var testTiers = metricretention.Tiers{RawDays: 3, FiveMinuteDays: 14, HourDays: 90}
+var testTiers = metricretention.Tiers{RawDays: 3, HourDays: 90}
 
 func renderedMetricStack(t *testing.T) []string {
 	t.Helper()
@@ -40,7 +40,7 @@ func statement(t *testing.T, scripts []string, object string) string {
 // metricDataTables are the metric tables that hold rows.
 var metricDataTables = []string{
 	"metric_samples", "metric_exemplars", "metric_series", "metric_metadata",
-	"metrics_5m", "metrics_1h", "metric_label_names",
+	"metrics_1h", "metric_label_names",
 }
 
 var createdTable = regexp.MustCompile(`^CREATE TABLE IF NOT EXISTS cloki\.(\w+) `)
@@ -79,7 +79,7 @@ func TestRawTierTakesEveryStagedRow(t *testing.T) {
 
 func TestAggregateTiersTakeOnlyRowsMarkedAggregate(t *testing.T) {
 	scripts := renderedMetricStack(t)
-	for _, mv := range []string{"metrics_5m_mv", "metrics_1h_mv"} {
+	for _, mv := range []string{"metrics_1h_mv"} {
 		s := statement(t, scripts, mv)
 		if !strings.Contains(s, "FROM cloki.metric_samples_in\nWHERE aggregate\nGROUP BY fingerprint, bucket") {
 			t.Errorf("%s does not restrict itself to aggregate rows:\n%s", mv, s)
@@ -111,7 +111,7 @@ var positiveStale = regexp.MustCompile(`\bstale\b`)
 
 func TestStaleMarkersAreKeptOutOfEveryAggregateState(t *testing.T) {
 	scripts := renderedMetricStack(t)
-	for _, mv := range []string{"metrics_5m_mv", "metrics_1h_mv"} {
+	for _, mv := range []string{"metrics_1h_mv"} {
 		s := statement(t, scripts, mv)
 		if !strings.Contains(s, "reinterpretAsUInt64(value) = 0x7ff0000000000002 AS stale") ||
 			!strings.Contains(s, "NOT stale AND NOT prev_stale AS paired") {
@@ -140,7 +140,7 @@ func TestStaleMarkersAreKeptOutOfEveryAggregateState(t *testing.T) {
 
 func TestAggregateBucketsAreKeyedByTheirEnd(t *testing.T) {
 	scripts := renderedMetricStack(t)
-	for mv, width := range map[string]string{"metrics_5m_mv": "5 MINUTE", "metrics_1h_mv": "1 HOUR"} {
+	for mv, width := range map[string]string{"metrics_1h_mv": "1 HOUR"} {
 		s := statement(t, scripts, mv)
 		end := "toStartOfInterval(timestamp - INTERVAL 1 MILLISECOND, INTERVAL " + width + ") + INTERVAL " +
 			width + " AS bucket_end"
@@ -152,7 +152,7 @@ func TestAggregateBucketsAreKeyedByTheirEnd(t *testing.T) {
 
 func TestAggregateTiersKeepAMergeableVariance(t *testing.T) {
 	scripts := renderedMetricStack(t)
-	for table, mv := range map[string]string{"metrics_5m": "metrics_5m_mv", "metrics_1h": "metrics_1h_mv"} {
+	for table, mv := range map[string]string{"metrics_1h": "metrics_1h_mv"} {
 		if s := statement(t, scripts, table); !strings.Contains(s, "var         AggregateFunction(varPopStableIf, Float64, UInt8),") ||
 			strings.Contains(s, "sum_sq") {
 			t.Errorf("%s does not hold a variance state:\n%s", table, s)

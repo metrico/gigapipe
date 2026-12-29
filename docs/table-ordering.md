@@ -86,7 +86,6 @@ have no such property.
 | `profiles_series_keys` | `ReplacingMergeTree` | `(date, key, val_id)` | no |
 | `metric_samples` | `ReplacingMergeTree` | `(fingerprint, timestamp)` | no |
 | `metric_series` | `AggregatingMergeTree` | `(name, fingerprint)` | no |
-| `metrics_5m` | `AggregatingMergeTree` | `(fingerprint, bucket)` | no |
 | `metrics_1h` | `AggregatingMergeTree` | `(fingerprint, bucket)` | no |
 
 Definitions live in `ctrl/qryn/sql/log.sql`, `traces.sql`, `profiles.sql`, and `metrics.sql`.
@@ -94,7 +93,7 @@ Definitions live in `ctrl/qryn/sql/log.sql`, `traces.sql`, `profiles.sql`, and `
 A metric fingerprint takes its top bits from `cityHash64` of the metric name
 and the rest from the label hash; a series with no name keeps the plain label
 hash. Sorting by fingerprint therefore keeps each metric's series together in
-`metric_samples`, `metrics_5m` and `metrics_1h`, so a query for one metric reads
+`metric_samples` and `metrics_1h`, so a query for one metric reads
 fewer granules. The format is fixed: changing it would split every series from
 its stored history.
 
