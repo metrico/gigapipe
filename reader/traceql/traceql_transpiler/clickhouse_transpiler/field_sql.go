@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/metrico/qryn/v5/reader/utils/regexmatch"
+
 	traceql_ir "github.com/metrico/qryn/v5/reader/traceql/traceql_ir"
 )
 
@@ -366,10 +368,15 @@ func (c *fieldSQL) regex(e *traceql_ir.BinaryOp) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	r, err := c.text(e.RHS)
+	re, ok := e.RHS.(*traceql_ir.Static)
+	if !ok {
+		return "", fmt.Errorf("expected a regex: %s", e.RHS)
+	}
+	s, err := re.Unquote()
 	if err != nil {
 		return "", err
 	}
+	r := sqlString(regexmatch.AnchorLabelRegex(s))
 	if e.Op == "!~" {
 		return fmt.Sprintf("NOT match(%s, %s)", l, r), nil
 	}
