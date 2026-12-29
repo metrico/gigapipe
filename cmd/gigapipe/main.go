@@ -272,23 +272,7 @@ func portEnv(cfg *clconfig.ClokiConfig) error {
 		}
 	}
 
-	// Longest log line in KB that takes part in pattern extraction, 0 for no limit (default is 16)
-	if os.Getenv("LOG_PATTERN_MAX_LINE_KB") != "" {
-		cfg.Setting.DRILLDOWN_SETTINGS.LogPatternsMaxLineKB, err = strconv.Atoi(
-			os.Getenv("LOG_PATTERN_MAX_LINE_KB"))
-		if err != nil {
-			return err
-		}
-	}
-
-	// Log text in MB that may wait for pattern extraction (default is 64)
-	if os.Getenv("LOG_PATTERN_QUEUE_MB") != "" {
-		cfg.Setting.DRILLDOWN_SETTINGS.LogPatternsQueueMB, err = strconv.Atoi(
-			os.Getenv("LOG_PATTERN_QUEUE_MB"))
-		if err != nil {
-			return err
-		}
-	}
+	portPatternEnv(cfg)
 
 	if os.Getenv("LOG_LEVEL") != "" {
 		cfg.Setting.LOG_SETTINGS.Level = os.Getenv("LOG_LEVEL")
@@ -302,6 +286,35 @@ func portEnv(cfg *clconfig.ClokiConfig) error {
 		})
 	}
 	return nil
+}
+
+// portPatternEnv applies the pattern extraction limits set in the environment.
+// An invalid value is reported through warn and leaves the configured value.
+func portPatternEnv(cfg *clconfig.ClokiConfig) {
+	// Longest log line in KB that takes part in pattern extraction, 0 for no limit.
+	if n, ok := intEnv("GIGAPIPE_LOG_PATTERN_MAX_LINE_KB", 0); ok {
+		cfg.Setting.DRILLDOWN_SETTINGS.LogPatternsMaxLineKB = n
+	}
+	// Log text in MB that may wait for pattern extraction.
+	if n, ok := intEnv("GIGAPIPE_LOG_PATTERN_QUEUE_MB", 1); ok {
+		cfg.Setting.DRILLDOWN_SETTINGS.LogPatternsQueueMB = n
+	}
+}
+
+// intEnv reads the environment variable name as a whole number of at least
+// minimum. ok is false when it is unset, or invalid, which is reported through
+// warn.
+func intEnv(name string, minimum int) (n int, ok bool) {
+	v := os.Getenv(name)
+	if v == "" {
+		return 0, false
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < minimum {
+		warn(fmt.Sprintf("%s: invalid value %q, want a whole number of at least %d; ignoring it", name, v, minimum))
+		return 0, false
+	}
+	return n, true
 }
 
 // warn reports a start-up configuration problem that does not stop start-up.
