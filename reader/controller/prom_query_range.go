@@ -71,8 +71,13 @@ func (q *PromQueryRangeController) QueryRange(w http.ResponseWriter, r *http.Req
 		PromError(400, err.Error(), w)
 		return
 	}
+	cluster, err := q.Storage.Cluster(internalCtx)
+	if err != nil {
+		PromError(500, err.Error(), w)
+		return
+	}
 	expr, err = promql_transpiler.TranspileExpressionV2(expr, metricread.Grid{
-		StartMs: req.Start.UnixMilli(), EndMs: req.End.UnixMilli(), StepMs: req.Step.Milliseconds()})
+		StartMs: req.Start.UnixMilli(), EndMs: req.End.UnixMilli(), StepMs: req.Step.Milliseconds()}, cluster)
 	if err != nil {
 		logger.Error("[PQRC005] " + err.Error())
 		PromError(500, err.Error(), w)

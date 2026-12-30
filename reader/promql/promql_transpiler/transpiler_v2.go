@@ -9,14 +9,18 @@ import (
 
 // optimizers replace the nodes they apply to with substitute selectors evaluated at the
 // query's evaluation timestamps.
-var optimizers = []func(metricread.Grid) optimizer.Optimizer{}
+var optimizers = []func(grid metricread.Grid, cluster bool) optimizer.Optimizer{
+	func(grid metricread.Grid, cluster bool) optimizer.Optimizer {
+		return &optimizer.Pushdown{Grid: grid, Lookback: EngineLookbackDelta, Cluster: cluster}
+	},
+}
 
-// TranspileExpressionV2 replaces every node an optimizer applies to, outermost first, with a
-// substitute selector. grid holds the timestamps the query is evaluated at.
-func TranspileExpressionV2(expr *promql_parser.Expr, grid metricread.Grid) (*promql_parser.Expr, error) {
+// TranspileExpressionV2 replaces every node an optimizer applies to at grid's timestamps,
+// outermost first, with a substitute selector. On a cluster it replaces none.
+func TranspileExpressionV2(expr *promql_parser.Expr, grid metricread.Grid, cluster bool) (*promql_parser.Expr, error) {
 	_expr, err := Walk(expr, expr.Expr, func(node parser.Expr) (parser.Expr, error) {
 		for _, opt := range optimizers {
-			_opt := opt(grid)
+			_opt := opt(grid, cluster)
 			if _opt.Applicable(node) {
 				return _opt.Optimize(expr, node)
 			}

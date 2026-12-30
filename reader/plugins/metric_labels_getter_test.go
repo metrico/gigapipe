@@ -10,6 +10,7 @@ import (
 
 	"github.com/metrico/qryn/v5/reader/model"
 	"github.com/metrico/qryn/v5/reader/plugins"
+	"github.com/metrico/qryn/v5/reader/promql/metricread"
 	"github.com/metrico/qryn/v5/reader/promql/promql_parser"
 	"github.com/metrico/qryn/v5/reader/service"
 	"github.com/metrico/qryn/v5/reader/utils/fakeclickhouse"
@@ -82,5 +83,38 @@ func TestSelectNamesRawSeriesFromTheLabelsGetterPlugin(t *testing.T) {
 		labels.MustNewMatcher(labels.MatchEqual, "__name__", "x"))
 	if want := `{__name__="x", from="plugin"}: 15000=1`; len(got) != 1 || got[0] != want {
 		t.Fatalf("got %q, want [%q]", got, want)
+	}
+}
+
+func TestSelectNamesSubstituteSeriesFromTheLabelsGetterPlugin(t *testing.T) {
+	plugins.RegisterMetricLabelsGetterPlugin(pluginSeries{})
+	db := fakeclickhouse.New(func(query string) (fakeclickhouse.Result, error) {
+		if strings.Contains(query, "ARRAY JOIN") {
+			return fakeclickhouse.Result{Columns: []string{"fingerprint", "t_ms", "value"},
+				Rows: [][]driver.Value{{uint64(7), int64(60000), 1.0}}}, nil
+		}
+		return fakeclickhouse.Result{Columns: []string{"fingerprint", "labels"},
+			Rows: [][]driver.Value{{uint64(7), map[string]string{"job": "a"}}}}, nil
+	})
+	expr := parse(t, "__metric_subst__1")
+	expr.Substitutes["__metric_subst__1"] = &promql_parser.Substitute{MetricName: "__metric_subst__1",
+		Pushdown: metricread.Pushdown{Grid: metricread.Grid{StartMs: 60000, EndMs: 300000, StepMs: 60000},
+			Func: "rate", RangeMs: 300000,
+			Matchers: []*labels.Matcher{labels.MustNewMatcher(labels.MatchRegexp, "__name__", "a|b")}}}
+	selectPoints(t, db, expr, &storage.SelectHints{Start: -239999, End: 300000, Step: 60000},
+		labels.MustNewMatcher(labels.MatchEqual, "__name__", "__metric_subst__1"))
+	pluginReads := 0
+	for _, q := range db.Queries() {
+		if strings.Contains(q, "any(labels)") {
+			t.Errorf("query reads labels from the series index: %s", q)
+		}
+		if strings.Contains(q, "FROM (SELECT fingerprint, label_set FROM plugin_series WHERE 1 -240000 300000)") {
+			pluginReads++
+		} else if !strings.Contains(q, "ARRAY JOIN") {
+			t.Errorf("labels read %q does not select from the plugin's query", q)
+		}
+	}
+	if pluginReads == 0 {
+		t.Errorf("no query selects from the plugin's query: %q", db.Queries())
 	}
 }
