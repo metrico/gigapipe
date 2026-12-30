@@ -224,6 +224,25 @@ func captureWarnings(t *testing.T) *[]string {
 	return &warnings
 }
 
+func TestStartRejectsAnUnknownReadTier(t *testing.T) {
+	for _, v := range []string{"15s", "hourly"} {
+		t.Setenv("GIGAPIPE_METRICS_READ_TIER", v)
+		cfg := clconfig.New(clconfig.CLOKI_READER, nil, "", "")
+		if err := portEnv(cfg); err == nil || !strings.Contains(err.Error(), "GIGAPIPE_METRICS_READ_TIER") {
+			t.Errorf("%s: portEnv = %v, want a GIGAPIPE_METRICS_READ_TIER error", v, err)
+		}
+	}
+}
+
+func TestStartAcceptsTheRawAnd1hReadTiers(t *testing.T) {
+	for _, v := range []string{"raw", "1h"} {
+		t.Setenv("GIGAPIPE_METRICS_READ_TIER", v)
+		if err := portEnv(clconfig.New(clconfig.CLOKI_READER, nil, "", "")); err != nil {
+			t.Errorf("%s: portEnv = %v", v, err)
+		}
+	}
+}
+
 func configWithDatabases(t *testing.T, dbs ...config.ClokiBaseDataBase) *clconfig.ClokiConfig {
 	t.Helper()
 	cfg := clconfig.New(clconfig.CLOKI_READER, nil, "", "")

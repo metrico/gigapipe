@@ -281,3 +281,97 @@ func TestClusterLabelEndpointsAndMetadata(t *testing.T) {
 		t.Errorf("exemplars: %d series, %d exemplars, want 8 and 8", len(got), total)
 	}
 }
+
+// writeClusterTierSeries writes eight counters with resets and eight gauges, one per pod, over an hour, waits for
+// the 1h tier, and returns the metric name, the hour's start and each pod's gauge samples.
+func writeClusterTierSeries(t *testing.T) (string, int64, map[int][]float64) {
+	t.Helper()
+	name := fmt.Sprintf("it_cluster_extreme_%d", time.Now().UnixNano())
+	t0 := time.Now().Add(-3 * time.Hour).Truncate(time.Hour).UnixMilli()
+	gauges := map[int][]float64{}
+	var req []*prompb.TimeSeries
+	for pod := range 8 {
+		counter, gauge := counterAndGauge(t0, int64(pod), 240)
+		for _, g := range gauge {
+			gauges[pod] = append(gauges[pod], g.Value)
+		}
+		for kind, samples := range map[string][]*prompb.Sample{"counter": counter, "gauge": gauge} {
+			req = append(req, &prompb.TimeSeries{Labels: []*prompb.Label{{Name: "__name__", Value: name},
+				{Name: "kind", Value: kind}, {Name: "pod", Value: fmt.Sprint(pod)}}, Samples: samples})
+		}
+	}
+	remoteWrite(t, req...)
+	in := fmt.Sprintf("fingerprint IN (SELECT fingerprint FROM metric_series WHERE name = '%s')", name)
+	eventually(t, "SELECT sum(count) FROM metrics_1h_dist WHERE "+in, "3840")
+	shardsUsed := map[int]bool{}
+	for _, hs := range holders(t, "metric_series", fingerprintsNamed(t, name)) {
+		for _, h := range hs {
+			shardsUsed[h] = true
+		}
+	}
+	if len(shardsUsed) != 2 {
+		t.Fatalf("series of %s on shards %v, want both", name, shardsUsed)
+	}
+	return name, t0, gauges
+}
+
+func TestClusterGaugeExtremesReadTheHourTierAsRaw(t *testing.T) {
+	clusterName(t)
+	waitReady(t)
+	name, t0, gauges := writeClusterTierSeries(t)
+	// A 31-day window starts past raw's 30-day lifetime, so the 1h tier serves it.
+	at := t0 + 3600000
+	for _, fn := range []string{"max_over_time", "min_over_time"} {
+		tag := fmt.Sprintf("cluster_extreme_%s_%d", fn, t0)
+		q := fmt.Sprintf(`%s(%s{kind="gauge", job!="%s"}[31d])`, fn, name, tag)
+		want := series{}
+		for pod, vs := range gauges {
+			v := slices.Max(vs)
+			if fn == "min_over_time" {
+				v = slices.Min(vs)
+			}
+			want[fmt.Sprintf("kind=gauge,pod=%d", pod)] = map[int64]float64{at: v}
+		}
+		// The cluster's writer labels every series service_name=unknown.
+		got := series{}
+		for k, v := range instantFrom(t, baseURL(), q, at, 0) {
+			got[strings.ReplaceAll(k, ",service_name=unknown", "")] = v
+		}
+		if d := sameSeries(got, want); d != "" {
+			t.Errorf("%s differs from the written samples: %s", q, d)
+		}
+		if tables := tablesRead(t, tag); !strings.Contains(tables, "metrics_1h_dist") || strings.Contains(tables, "metric_samples") {
+			t.Errorf("%s read %q, want the 1h tier's distributed table", q, tables)
+		}
+	}
+}
+
+func TestClusterCounterSubqueryOnTiersMatchesRaw(t *testing.T) {
+	clusterName(t)
+	waitReady(t)
+	name, t0, _ := writeClusterTierSeries(t)
+	at := t0 + 3600000
+	// The subquery's range picks the tier; the short raw range covers the same data from raw.
+	for _, tc := range []struct{ tier, raw, table string }{
+		{"max_over_time(rate(%s[1h])[31d:1h])", "max_over_time(rate(%s[1h])[2h:1h])", "metrics_1h_dist"},
+	} {
+		tag := fmt.Sprintf("cluster_subquery_%s_%d", strings.TrimSuffix(tc.table, "_dist"), t0)
+		sel := func(tag string) string { return fmt.Sprintf(`%s{kind="counter", job!="%s"}`, name, tag) }
+		q := fmt.Sprintf(tc.tier, sel(tag))
+		got := instantFrom(t, baseURL(), q, at, 0)
+		if len(got) != 8 {
+			t.Errorf("%s: %d series, want 8", q, len(got))
+		}
+		rawTag := fmt.Sprintf("cluster_baseline_%s_%d", strings.TrimSuffix(tc.table, "_dist"), t0)
+		raw := fmt.Sprintf(tc.raw, sel(rawTag))
+		if d := sameSeries(got, instantFrom(t, baseURL(), raw, at, 0)); d != "" {
+			t.Errorf("%s differs from raw: %s", q, d)
+		}
+		if tables := tablesRead(t, rawTag); !strings.Contains(tables, "metric_samples") || strings.Contains(tables, "metrics_") {
+			t.Errorf("%s read %q, want metric_samples only", raw, tables)
+		}
+		if tables := tablesRead(t, tag); !strings.Contains(tables, tc.table) || strings.Contains(tables, "metric_samples") {
+			t.Errorf("%s read %q, want %s", q, tables, tc.table)
+		}
+	}
+}

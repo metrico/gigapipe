@@ -9,6 +9,8 @@ import (
 type Expr struct {
 	Expr        parser.Expr
 	Substitutes map[string]*Substitute
+	// EarliestMs is the earliest instant the query reads: its start less its lookback.
+	EarliestMs int64
 }
 
 // Substitute is an expression the querier answers with its pushdown's points instead of the

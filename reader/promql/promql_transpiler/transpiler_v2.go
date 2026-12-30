@@ -1,6 +1,8 @@
 package promql_transpiler
 
 import (
+	"time"
+
 	"github.com/metrico/qryn/v5/reader/promql/metricread"
 	"github.com/metrico/qryn/v5/reader/promql/promql_parser"
 	"github.com/metrico/qryn/v5/reader/promql/promql_transpiler/optimizer"
@@ -18,6 +20,7 @@ var optimizers = []func(grid metricread.Grid, cluster bool) optimizer.Optimizer{
 // TranspileExpressionV2 replaces every node an optimizer applies to at grid's timestamps,
 // outermost first, with a substitute selector. On a cluster it replaces none.
 func TranspileExpressionV2(expr *promql_parser.Expr, grid metricread.Grid, cluster bool) (*promql_parser.Expr, error) {
+	earliestMs := EarliestReadNS(expr.Expr, time.UnixMilli(grid.StartMs)) / int64(time.Millisecond)
 	_expr, err := Walk(expr, expr.Expr, func(node parser.Expr) (parser.Expr, error) {
 		for _, opt := range optimizers {
 			_opt := opt(grid, cluster)
@@ -31,6 +34,7 @@ func TranspileExpressionV2(expr *promql_parser.Expr, grid metricread.Grid, clust
 		return nil, err
 	}
 	expr.Expr = _expr
+	expr.EarliestMs = earliestMs
 	return expr, nil
 }
 

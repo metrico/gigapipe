@@ -3,11 +3,13 @@ package router
 import (
 	"log/slog"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/metrico/qryn/v5/reader/config"
 	controllerv1 "github.com/metrico/qryn/v5/reader/controller"
 	"github.com/metrico/qryn/v5/reader/model"
+	"github.com/metrico/qryn/v5/reader/promql/metricread"
 	"github.com/metrico/qryn/v5/reader/promql/promql_transpiler"
 	"github.com/metrico/qryn/v5/reader/service"
 	"github.com/metrico/qryn/v5/reader/utils/logger"
@@ -48,6 +50,7 @@ func RoutePrometheusQueryRange(app *http.ServeMux, dataSession model.IDBRegistry
 	eng := NewPromEngine(config.Cloki.Setting.SYSTEM_SETTINGS.MetricsMaxSamples)
 	svc := service.CLokiQueriable{
 		Session: dataSession,
+		Tiers:   tierRouting(),
 	}
 	ctrl := &controllerv1.PromQueryRangeController{
 		Controller: controllerv1.Controller{},
@@ -59,4 +62,12 @@ func RoutePrometheusQueryRange(app *http.ServeMux, dataSession model.IDBRegistry
 	app.HandleFunc("POST /api/v1/query_range", ctrl.QueryRange)
 	app.HandleFunc("GET /api/v1/query", ctrl.QueryInstant)
 	app.HandleFunc("POST /api/v1/query", ctrl.QueryInstant)
+}
+
+// tierRouting routes queries with the tier GIGAPIPE_METRICS_READ_TIER forces, if any.
+func tierRouting() *service.TierRouting {
+	if t, ok := metricread.TierNamed(os.Getenv("GIGAPIPE_METRICS_READ_TIER")); ok {
+		return &service.TierRouting{Forced: &t}
+	}
+	return &service.TierRouting{}
 }

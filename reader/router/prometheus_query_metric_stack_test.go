@@ -12,6 +12,7 @@ import (
 
 	clconfig "github.com/metrico/cloki-config"
 	"github.com/metrico/qryn/v5/reader/config"
+	"github.com/metrico/qryn/v5/reader/promql/metricread"
 	"github.com/metrico/qryn/v5/reader/utils/fakeclickhouse"
 )
 
@@ -21,6 +22,13 @@ import (
 // into the pushdown's points and its label rows.
 func serveOneSeries(t *testing.T, pushedDown ...[]driver.Value) (*http.ServeMux, *fakeclickhouse.DB) {
 	t.Helper()
+	return serveOneSeriesFrom(t, "raw", pushedDown...)
+}
+
+// serveOneSeriesFrom is serveOneSeries with GIGAPIPE_METRICS_READ_TIER set to tier.
+func serveOneSeriesFrom(t *testing.T, tier string, pushedDown ...[]driver.Value) (*http.ServeMux, *fakeclickhouse.DB) {
+	t.Helper()
+	t.Setenv("GIGAPIPE_METRICS_READ_TIER", tier)
 	if config.Cloki == nil {
 		config.Cloki = clconfig.New(clconfig.CLOKI_READER, nil, "", "")
 	}
@@ -52,6 +60,13 @@ func serveOneSeries(t *testing.T, pushedDown ...[]driver.Value) (*http.ServeMux,
 	app := http.NewServeMux()
 	RoutePrometheusQueryRange(app, db, false)
 	return app, db
+}
+
+func TestTierRoutingTakesTheReadTierFromTheEnvironment(t *testing.T) {
+	t.Setenv("GIGAPIPE_METRICS_READ_TIER", "1h")
+	if got := tierRouting(); got == nil || got.Forced == nil || *got.Forced != metricread.Tier1h {
+		t.Errorf("tierRouting = %+v, want the read tier 1h", got)
+	}
 }
 
 type promResult struct {
@@ -191,5 +206,13 @@ func TestRangeQueryRejectsAStepThePushdownCannotServe(t *testing.T) {
 		if q := db.Queries(); len(q) != 0 {
 			t.Errorf("%s: queries reached ClickHouse: %q", target, q)
 		}
+	}
+}
+
+func TestReadTierForcesTheTableEveryQueryReads(t *testing.T) {
+	app, db := serveOneSeriesFrom(t, "1h")
+	get(t, app, "/api/v1/query_range?start=60&end=300&step=60&query="+url.QueryEscape("rate(x[1m])"))
+	if q := onlyQuery(t, db); !strings.Contains(q, " FROM metrics_1h ") || strings.Contains(q, "metric_samples") {
+		t.Errorf("pushdown %s does not read the 1h tier only", q)
 	}
 }
