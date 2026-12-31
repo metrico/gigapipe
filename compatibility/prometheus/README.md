@@ -10,9 +10,26 @@ This needs Docker and Go. `run.sh`:
 
 1. installs the Prometheus version gigapipe's `go.mod` uses, with `go install`, into `bin/<version>/` (the first build takes a few minutes; `prometheus --version` shows no version number, since `go install` doesn't set it)
 2. starts ClickHouse and gigapipe built from this tree (the `test/integration` stack)
-3. runs `go test -tags parity` from the repository root and prints how many queries agree, differ and were skipped; per-query results are in `out/parity.log`
+3. runs `go test -tags parity -json` from the repository root and prints how many queries agree, differ and were skipped; per-query results are in `out/parity.json`
 
-The run is report-only for now: differences don't fail it. The suite skips a query whose error contains "501" (not supported), so skipped queries are counted separately.
+`make parity-prom` is report-only: differences don't fail it. The suite skips a query whose error contains "501" (not supported), so skipped queries are counted separately.
+
+## Baseline
+
+`baseline.json` records every query's state (`agree`, `differ` or `skipped`) and, for each query that differs or was skipped, a `reason`.
+
+```
+make parity-prom-check      # fails if any query changed state since baseline.json
+make parity-prom-baseline   # rewrites baseline.json from a fresh run
+```
+
+`parity-prom-check` fails when a query moved between agree, differ and skipped in either direction, a baselined query didn't run, or a new query isn't in the baseline yet. It lists each one.
+
+`parity-prom-baseline` keeps the reasons already in the file and gives every new difference or skip the reason `unclassified`. Replace it with the real reason (an issue link, or why the difference is expected) before committing.
+
+Each step has its own baseline: `baseline.json` for the suite's 10s step, and `baseline-step-<PARITY_STEP>.json` with `PARITY_STEP` set, for example `PARITY_STEP=60s make parity-prom-check` uses `baseline-step-60s.json`.
+
+The comparison itself is in `compatibility/ratchet/`, shared with the other parity harnesses. It also runs on a saved result, from the repository root: `go run ./compatibility/ratchet check -results compatibility/prometheus/out/parity.json -baseline compatibility/prometheus/baseline.json`.
 
 ## How the data gets in
 

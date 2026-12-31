@@ -1,19 +1,38 @@
 #!/usr/bin/env bash
 # Runs the PromQL compliance suite against Prometheus and against gigapipe
-# built from the current tree, then prints how many queries agree, differ and
-# were skipped.
+# built from the current tree, then hands the results to
+# compatibility/ratchet:
+#
+#   run.sh [report]  print how many queries agree, differ and were skipped
+#                    (never fails on differences)
+#   run.sh check     also fail if any query changed state since baseline.json
+#   run.sh baseline  rewrite baseline.json from this run, keeping its reasons
+#
+# Every mode fails when the suite can't run (install, stack or setup failure).
 #
 # The reference Prometheus is the version gigapipe's go.mod uses, built with
 # go install, so it changes when that dependency is updated.
 #
-# Report-only for now: queries that differ don't fail the run. It fails only
-# when the suite can't run (install, stack or setup failure).
-#
 # PARITY_STEP (for example 60s) replaces the suite's 10s range query step on
-# both sides.
+# both sides. Each step has its own baseline: baseline.json for the suite's
+# step, baseline-step-<PARITY_STEP>.json otherwise.
 set -euo pipefail
 
 cd "$(dirname "$0")"
+
+mode="${1:-report}"
+case "$mode" in
+  report | check | baseline) ;;
+  *) echo "usage: $0 [report|check|baseline]" >&2; exit 2 ;;
+esac
+baseline=baseline.json
+if [ -n "${PARITY_STEP:-}" ]; then
+  baseline="baseline-step-$PARITY_STEP.json"
+fi
+
+# Build the checker first, so a broken checker fails before the long run. It
+# lives in gigapipe's own module, shared with the other parity harnesses.
+(cd ../.. && go build -o compatibility/prometheus/bin/ratchet ./compatibility/ratchet)
 
 prom_version=$(cd ../.. && go list -m -f '{{.Version}}' github.com/prometheus/prometheus)
 PROMETHEUS_BINARY="$PWD/bin/$prom_version/prometheus"
@@ -48,21 +67,15 @@ curl -sf "$GIGAPIPE_URL/ready" >/dev/null || { echo "gigapipe at $GIGAPIPE_URL n
 
 echo "--- running the PromQL compliance suite against $GIGAPIPE_URL ---"
 mkdir -p out
-log=out/parity.log
-(cd ../.. && go test -tags parity -count=1 -v -timeout 20m -run '^TestPromQLParity$' ./compatibility/prometheus/) >"$log" 2>&1 || true
+results=out/parity.json
+# The -run pattern must keep the suite's _setup subtest, which loads the data.
+(cd ../.. && go test -tags parity -json -count=1 -timeout 20m -run '^TestPromQLParity$' ./compatibility/prometheus/) >"$results" 2>&1 || true
 
-# _setup is the suite's data-loading step, not a query.
-count() { grep -E "^ *--- $1: TestPromQLParity/gigapipe/" "$log" | grep -cv '/gigapipe/_setup ' || true; }
-agree=$(count PASS)
-differ=$(count FAIL)
-# The suite skips a query whose error contains "501", as not supported.
-skipped=$(count SKIP)
-if grep -qE -- '--- FAIL: TestPromQLParity/gigapipe/_setup' "$log" || [ $((agree + differ + skipped)) -eq 0 ]; then
-  echo "the suite did not run; see compatibility/prometheus/$log" >&2
-  tail -40 "$log" >&2
-  exit 1
+echo "per-query results: compatibility/prometheus/$results"
+status=0
+bin/ratchet "$mode" -results "$results" -baseline "$baseline" || status=$?
+if [ "$status" -eq 2 ]; then
+  echo "see compatibility/prometheus/$results" >&2
+  tail -40 "$results" >&2
 fi
-echo "agree: $agree"
-echo "differ: $differ"
-echo "skipped: $skipped"
-echo "per-query results: compatibility/prometheus/$log"
+exit "$status"
