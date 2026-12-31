@@ -27,6 +27,7 @@ import (
 	"github.com/metrico/qryn/v5/writer/utils/proto/logproto"
 	"github.com/metrico/qryn/v5/writer/utils/proto/prompb"
 	commonv1 "go.opentelemetry.io/proto/otlp/common/v1"
+	logsv1 "go.opentelemetry.io/proto/otlp/logs/v1"
 	resourcev1 "go.opentelemetry.io/proto/otlp/resource/v1"
 	tracev1 "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/protobuf/proto"
@@ -492,4 +493,40 @@ func LokiPushProto(streams []LogStream) []byte {
 		panic(err)
 	}
 	return snappy.Encode(nil, raw)
+}
+
+// OTLPLogs encodes streams as an OTLP/HTTP logs export (POST /v1/logs,
+// application/x-protobuf): one resource per stream, whose attributes are the
+// stream's labels in name order, and one log record per line with a string
+// body. No severity is set, so the request carries the same labels as the
+// stream's Loki push.
+func OTLPLogs(streams []LogStream) []byte {
+	req := &logsv1.LogsData{}
+	for _, s := range streams {
+		names := make([]string, 0, len(s.Labels))
+		for name := range s.Labels {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		resource := &resourcev1.Resource{}
+		for _, name := range names {
+			resource.Attributes = append(resource.Attributes, &commonv1.KeyValue{
+				Key:   name,
+				Value: &commonv1.AnyValue{Value: &commonv1.AnyValue_StringValue{StringValue: s.Labels[name]}},
+			})
+		}
+		scope := &logsv1.ScopeLogs{}
+		for _, l := range s.Lines {
+			scope.LogRecords = append(scope.LogRecords, &logsv1.LogRecord{
+				TimeUnixNano: uint64(l.Time.UnixNano()),
+				Body:         &commonv1.AnyValue{Value: &commonv1.AnyValue_StringValue{StringValue: l.Text}},
+			})
+		}
+		req.ResourceLogs = append(req.ResourceLogs, &logsv1.ResourceLogs{Resource: resource, ScopeLogs: []*logsv1.ScopeLogs{scope}})
+	}
+	raw, err := proto.Marshal(req)
+	if err != nil {
+		panic(err)
+	}
+	return raw
 }
